@@ -30,4 +30,4 @@ const inputs = ['初めて','始めて','作った','お湯を作った','食べ
     await context.close();
   }
   await browser.close();
-})().catch(e=>{console.error(e);process.exitCode=1});
+})().catch(e=>{console.error(e);process.exit(1)});
