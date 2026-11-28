@@ -1,7 +1,7 @@
 # Japanese Reader
 
 Paste Japanese text, cache chapters, inspect morphology and possible grammar,
-and keep personal meaning/reading familiarity on the device.
+and keep adaptive furigana progress on the device.
 
 Kuromoji 0.1.2/IPADIC supplies token surfaces, dictionary forms, grammatical
 categories, and readings. `morphology.js` groups predicate/auxiliary chains;
@@ -50,3 +50,16 @@ Unsupported browsers keep the text readable with analysis explicitly unavailable
 Existing `jp-reader-v2` chapter storage and v1 backup imports remain supported.
 V2 exports also include reading preferences. No chapter text is sent to a server;
 the initial static resource download contacts jsDelivr. See [data notices](THIRD_PARTY.md).
+
+## Adaptive furigana
+
+The helper has a single **Show furigana** checkbox. In adaptive mode, furigana
+hides after five visible occurrences of the same dictionary word, shared across
+conjugations and chapters. Re-enabling the checkbox resets that word’s count.
+Rerenders do not count as encounters. Existing confident-JLPT preferences still
+reduce initial hints; explicitly checking a word takes priority over that level.
+The global Show all / Hide all settings still override adaptive display.
+
+The helper offers online dictionary search only when no definition is available
+(and no legacy explicit meaning-known flag is set). The × button, Escape, or a
+tap outside closes it. Download retry appears only after analysis/caching fails.

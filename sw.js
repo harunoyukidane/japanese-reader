@@ -1,6 +1,6 @@
 'use strict';
-const CACHE='jp-reader-shell-v23';
-const SHELL=['./','./index.html','./app.js?v=23','./morphology.js?v=23','./dictionary.js?v=23','./grammar.js?v=23','./openjlpt-vocab.js?v=23','./openjlpt-grammar.js?v=23','./manifest.webmanifest','./THIRD_PARTY.md'];
+const CACHE='jp-reader-shell-v24';
+const SHELL=['./','./index.html','./app.js?v=24','./morphology.js?v=24','./dictionary.js?v=24','./grammar.js?v=24','./openjlpt-vocab.js?v=24','./openjlpt-grammar.js?v=24','./manifest.webmanifest','./THIRD_PARTY.md'];
 const CDN='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const MORPH=[CDN+'build/kuromoji.js',...['base','cc','check','tid','tid_map','tid_pos','unk','unk_char','unk_compat','unk_invoke','unk_map','unk_pos'].map(f=>CDN+'dict/'+f+'.dat.gz')];
 self.addEventListener('install',event=>event.waitUntil((async()=>{

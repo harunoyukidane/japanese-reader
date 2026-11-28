@@ -1,12 +1,16 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'morphology-v23';
+const RELEASE = 'reader-v24';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
 const saveJSON = (key,value) => {try{localStorage.setItem(key,JSON.stringify(value))}catch{$('storageStatus').textContent='Changes are in memory. Export a backup to keep them.'}};
 let db, current=null, selected=null, engine=null;
+const HIDE_AFTER=5;
+let observedOccurrences=new Set(), exposureObserver;
+let tokenizerFailed=false, offlineFailed=false;
+function updateRetry(){ $('retryTokenizer').hidden=!(tokenizerFailed||offlineFailed) }
 let prefs={level:'N5',katakana:true,furigana:'adaptive',...readJSON('jp-reader-prefs',{})};
 let vocab=readJSON('jp-vocab-v2',{});
 if(!vocab || typeof vocab!=='object'||Array.isArray(vocab))vocab={};
@@ -42,6 +46,7 @@ function remove(id){return new Promise((resolve,reject)=>{
  tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
 })}
 function tab(which){
+ if(which!=='reader')exposureObserver?.disconnect();
  for(const name of ['paste','library','reader'])$(name+'View').style.display=which===name?'block':'none';
  $('tabPaste').classList.toggle('active',which==='paste');$('tabCache').classList.toggle('active',which==='library');closePopup();
 }
@@ -56,12 +61,44 @@ function parse(text){
    /^[\s。、！？「」『』（）]+$/.test(m[0])?{raw:m[0]}:{w:m[0],r:'',lemma:m[0],m:'Morphological analysis unavailable. Reconnect and retry the tokenizer.',level:'Unclassified',source:'Not classified by OpenJLPT',notes:[],grammar:[],unknown:true});
  return engine.analyze(text);
 }
+function wordNeedsFurigana(p){
+ const x=stateOf(p);
+ if(x.furiganaOverride===false||x.readingKnown===true)return false;
+ if(x.encounters>=HIDE_AFTER)return false;
+ // A manual request for help takes priority over the confident JLPT level.
+ return x.furiganaOverride===true||x.help||x.readingReset===true||!(RANK[p.level]&&RANK[p.level]<=RANK[prefs.level]);
+}
 function visibleFurigana(p){
  if(prefs.furigana==='all')return true;
  if(prefs.furigana==='none')return false;
- const x=stateOf(p);
- if(typeof x.furiganaOverride==='boolean')return x.furiganaOverride;
- return !!x.help || !(x.readingKnown===true || (x.known>=2&&x.seen>=3) || (RANK[p.level]&&RANK[p.level]<=RANK[prefs.level]));
+ return wordNeedsFurigana(p);
+}
+function refreshFurigana(){
+ const parts=$('reading')._parts||[];
+ $('reading').querySelectorAll('[data-index]').forEach(node=>{
+   const p=parts[Number(node.dataset.index)],rt=node.querySelector('rt');
+   if(rt)rt.style.visibility=visibleFurigana(p)?'visible':'hidden';
+ });
+ if($('wordFurigana')&&selected)$('wordFurigana').checked=wordNeedsFurigana(selected);
+}
+function observeReading(){
+ exposureObserver?.disconnect();
+ if(!engine||!('IntersectionObserver' in window))return;
+ exposureObserver=new IntersectionObserver(entries=>{
+   let changed=false;
+   for(const entry of entries){
+     if(!entry.isIntersecting||document.visibilityState!=='visible')continue;
+     const index=Number(entry.target.dataset.index),p=$('reading')._parts[index];
+     if(!p?.r||! /\p{Script=Han}/u.test(p.w))continue;
+     const id=index+'|'+keyOf(p);
+     if(observedOccurrences.has(id))continue;
+     observedOccurrences.add(id);
+     const x=stateOf(p);x.encounters=(Number.isSafeInteger(x.encounters)&&x.encounters>0?x.encounters:0)+1;
+     changed=true;
+   }
+   if(changed){persist();refreshFurigana()}
+ },{threshold:0.5});
+ $('reading').querySelectorAll('[data-index]').forEach(node=>exposureObserver.observe(node));
 }
 function render(){
  if(!current)return;
@@ -73,35 +110,35 @@ function render(){
    const ruby=p.r&&/\p{Script=Han}/u.test(p.w)?'<ruby>'+esc(p.w)+'<rt'+(visibleFurigana(p)?'':' style="visibility:hidden"')+'>'+esc(p.r)+'</rt></ruby>':esc(p.w);
    return '<span class="token" role="button" tabindex="0" data-index="'+i+'" aria-label="'+esc(p.w)+'">'+ruby+'</span>';
  }).join('');
- $('reading')._parts=parts;$('showFuri').value=prefs.furigana;closePopup();
+ $('reading')._parts=parts;$('showFuri').value=prefs.furigana;closePopup();observeReading();
 }
-async function openDoc(id){current=await store('readonly',id);if(!current)return;tab('reader');render();window.scrollTo(0,0)}
+async function openDoc(id){current=await store('readonly',id);if(!current)return;observedOccurrences=new Set();tab('reader');render();window.scrollTo(0,0)}
 let lastToken;
 function closePopup(){ $('panel').style.display='none';$('popupBackdrop').style.display='none' }
 function showWord(p,countTap=true){
  selected=p;const x=stateOf(p);if(countTap)x.taps=(x.taps||0)+1;persist();
  const panel=$('panel');panel.style.display='block';$('popupBackdrop').style.display='block';
- panel.innerHTML='<strong>'+esc(p.w)+'</strong><div id="wordReading">'+esc(p.r||'Reading unavailable — no reading guessed')+'</div>'+
+ panel.innerHTML='<div class="popupHeading"><div><strong>'+esc(p.w)+'</strong><div id="wordReading">'+esc(p.r||'Reading unavailable — no reading guessed')+'</div></div><button id="dismiss" aria-label="Close word helper">×</button></div>'+
    (p.proper?'<p class="muted">Proper name: this dictionary reading may differ in the story.</p>':'')+
    '<p>'+esc(p.m)+'</p><p>Dictionary form: <b>'+esc(p.lemma||p.w)+'</b>'+((p.lemmaReading&&p.lemma!==p.w)?' ('+esc(p.lemmaReading)+')':'')+'</p>'+
    '<p id="wordLevel">Vocabulary: '+esc(p.level)+' · '+esc(p.source)+'</p>'+
    (p.notes?.length?'<p id="conjugation">'+p.notes.map(esc).join(' · ')+'</p>':'')+
    (p.grammar||[]).map(g=>'<div class="grammar"><b>Possible grammar: '+esc(g.pattern)+' · '+esc(g.level)+' · OpenJLPT</b><p>'+esc(g.meaning)+'</p><p>'+esc(g.formation)+'</p><p class="muted">'+esc(g.notes)+'</p></div>').join('')+
    (p.morphology?'<details><summary>Morphological analysis</summary>'+p.morphology.map(t=>'<div>'+esc(t.surface)+' → '+esc(t.lemma)+' · '+esc([t.pos,t.detail,t.type,t.form].filter(v=>v&&v!=='*').join(' / '))+'</div>').join('')+'</details>':'')+
-   '<p>Personal familiarity: <span id="familiarityLabel">'+esc(x.familiarity||'Not rated')+'</span></p><div class="actions">'+['New','Learning','Familiar','Known'].map(v=>'<button data-familiarity="'+v+'">'+v+'</button>').join('')+'</div>'+
-   '<div class="actions"><button id="meaningKnown">I know the meaning</button><button id="readingKnown">I know the reading</button><button id="needHelp">Need reading help</button></div>'+
-   (p.r&&/\p{Script=Han}/u.test(p.w)?'<label><input id="wordFurigana" type="checkbox" '+(visibleFurigana(p)?'checked':'')+'> Show this word’s furigana in adaptive mode</label>':'')+
-   '<div class="actions"><button id="onlineLookup">Search dictionary online</button><button id="dismiss">Close</button></div>';
- panel.querySelectorAll('[data-familiarity]').forEach(b=>b.onclick=()=>{x.familiarity=b.dataset.familiarity;persist();$('familiarityLabel').textContent=x.familiarity});
- function updateReading(known){x.readingKnown=known;x.furiganaOverride=!known;x.help=!known;if(!known)x.helpEvents=(x.helpEvents||0)+1;persist();render();showWord(p,false)}
- $('meaningKnown').onclick=()=>{x.meaningKnown=true;persist();$('meaningKnown').textContent='Meaning marked known'};
- $('readingKnown').onclick=()=>updateReading(true);$('needHelp').onclick=()=>updateReading(false);
- if($('wordFurigana'))$('wordFurigana').onchange=e=>updateReading(!e.target.checked);
- $('onlineLookup').onclick=()=>{if(!navigator.onLine){alert('Online lookup needs a connection.');return}window.open('https://jisho.org/search/'+encodeURIComponent(p.lemma||p.w),'_blank','noopener,noreferrer')};
+   (p.r&&/\p{Script=Han}/u.test(p.w)?'<label><input id="wordFurigana" type="checkbox" '+(wordNeedsFurigana(p)?'checked':'')+'> Show furigana</label>':'')+
+   ((!p.m||p.m.startsWith('Meaning not available')||p.m.startsWith('Morphological analysis unavailable'))&&!x.meaningKnown?'<div class="actions"><button id="onlineLookup">Search dictionary online</button></div>':'');
+ if($('wordFurigana'))$('wordFurigana').onchange=e=>{
+   const show=e.target.checked;
+   x.encounters=show?0:x.encounters||0;
+   x.readingReset=show;x.furiganaOverride=show?undefined:false;
+   delete x.readingKnown;delete x.help;delete x.known;delete x.seen;
+   persist();refreshFurigana();
+ };
+ if($('onlineLookup'))$('onlineLookup').onclick=()=>{if(!navigator.onLine){alert('Online lookup needs a connection.');return}window.open('https://jisho.org/search/'+encodeURIComponent(p.lemma||p.w),'_blank','noopener,noreferrer')};
  $('dismiss').onclick=()=>{closePopup();lastToken?.focus()};$('dismiss').focus();
 }
 async function loadTokenizer(){
- $('retryTokenizer').disabled=true;tokenizerStatus='Loading Japanese tokenizer…';$('tokenizerStatus').textContent=tokenizerStatus;
+ $('retryTokenizer').disabled=true;tokenizerFailed=false;updateRetry();tokenizerStatus='Loading Japanese tokenizer…';$('tokenizerStatus').textContent=tokenizerStatus;
  try{
    if(!window.kuromoji) {
      await new Promise((resolve,reject)=>{const s=document.createElement('script');const timer=setTimeout(()=>reject(Error('Kuromoji script loading timed out')),30000);s.src=CDN+'build/kuromoji.js';s.onload=()=>{clearTimeout(timer);resolve()};s.onerror=()=>{clearTimeout(timer);reject(Error('Kuromoji script unavailable'))};document.head.append(s)});
@@ -115,14 +152,17 @@ async function loadTokenizer(){
    });
    engine=window.JapaneseMorphology.create(tokenizer,window.JP_WORDS,window.OPENJLPT_VOCAB,window.OPENJLPT_GRAMMAR);
    tokenizerStatus='Japanese morphological tokenizer ready';if(current)render();
- }catch(e){tokenizerStatus='Tokenizer unavailable: '+e.message+'. Text remains readable; analysis is unverified.'}
- $('tokenizerStatus').textContent=tokenizerStatus;$('retryTokenizer').disabled=false;
+ }catch(e){tokenizerFailed=true;tokenizerStatus='Tokenizer unavailable: '+e.message+'. Text remains readable; analysis is unverified.'}
+ $('tokenizerStatus').textContent=tokenizerStatus;$('retryTokenizer').disabled=false;updateRetry();
 }
-let resolveWorker, rejectWorker;
-const workerReady=new Promise((resolve,reject)=>{resolveWorker=resolve;rejectWorker=reject});
-// Avoid an unhandled rejection if the script download fails before the worker.
-workerReady.catch(()=>{});
+let resolveWorker, rejectWorker, workerReady;
+function resetWorkerReady(){
+ workerReady=new Promise((resolve,reject)=>{resolveWorker=resolve;rejectWorker=reject});
+ workerReady.catch(()=>{});
+}
+resetWorkerReady();
 async function cacheOffline(){
+ offlineFailed=false;updateRetry();
  try{
    if(!('serviceWorker' in navigator))throw Error('Service workers not supported');
    const registration=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
@@ -141,9 +181,9 @@ async function cacheOffline(){
    });
    resolveWorker();
    const channel=new MessageChannel();
-   channel.port1.onmessage=e=>{$('offlineStatus').textContent=e.data.ok?'Offline resources ready (tokenizer, dictionaries and reader).':'Offline resources incomplete: '+e.data.error};
+   channel.port1.onmessage=e=>{offlineFailed=!e.data.ok;updateRetry();channel.port1.close();$('offlineStatus').textContent=e.data.ok?'Offline resources ready (tokenizer, dictionaries and reader).':'Offline resources incomplete: '+e.data.error};
    registration.active.postMessage({type:'CACHE_MORPHOLOGY'},[channel.port2]);
- }catch(e){rejectWorker(e);$('offlineStatus').textContent='Offline resources unavailable: '+e.message}
+ }catch(e){offlineFailed=true;updateRetry();rejectWorker(e);$('offlineStatus').textContent='Offline resources unavailable: '+e.message}
 }
 $('popupBackdrop').onclick=closePopup;
 $('reading').addEventListener('click',e=>{const node=e.target.closest('[data-index]');if(node){lastToken=node;showWord($('reading')._parts[Number(node.dataset.index)])}});
@@ -185,6 +225,6 @@ function syncPreferences(){$('jlptLevel').value=prefs.level;$('katakanaHelper').
 syncPreferences();
 $('jlptLevel').onchange=e=>{prefs.level=e.target.value;savePrefs();render()};
 $('katakanaHelper').onchange=e=>{prefs.katakana=e.target.checked;savePrefs();render()};
-$('retryTokenizer').onclick=()=>{loadTokenizer();cacheOffline()};
+$('retryTokenizer').onclick=()=>{resetWorkerReady();cacheOffline();loadTokenizer()};
 initDB().then(()=>{tab('paste');$('openText').disabled=false}).catch(e=>{$('storageStatus').textContent='Chapter storage unavailable: '+e.message});
 loadTokenizer();cacheOffline();
