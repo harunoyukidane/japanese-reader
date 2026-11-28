@@ -12,7 +12,7 @@ const report={target:process.env.BASE_URL||'local',commit:process.env.GITHUB_SHA
 let browser,server;
 function pass(name,detail){report.results.push({name,status:'PASS',detail});console.log('PASS',name,detail?JSON.stringify(detail):'')}
 async function read(page,text,title='Browser regression'){
- await page.locator('#tabPaste').click();await page.locator('#title').fill(title);await page.locator('#source').fill(text);await page.locator('#openText').click();await page.locator('#reading .token').first().waitFor();
+ await page.locator('#tabPaste').click();await page.locator('#title').fill(title);await page.locator('#source').fill(text);await page.locator('#openText').click();await page.locator('#reading .token').first().waitFor();await page.waitForFunction(()=>!restoringPosition);
  return page.locator('#reading').evaluate(el=>el._parts);
 }
 async function ready(page,url){
@@ -23,6 +23,7 @@ async function ready(page,url){
  if(await page.evaluate(()=>!prefs.setupComplete)){await page.locator('#preferences').waitFor({state:'visible'});assert.equal(await page.locator('#firstTimeHint').isVisible(),true);await page.locator('#savePreferences').click();}
 }
 async function openPrefs(page){
+ if(await page.locator('#libraryView').isVisible())await page.locator('#closeLibrary').click();
  if(!await page.locator('#preferences').evaluate(el=>el.open)){
    await page.locator('#settingsButton').click();await page.locator('#openPreferences').click();
  }
