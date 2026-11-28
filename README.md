@@ -58,7 +58,8 @@ hides after five visible occurrences of the same dictionary word, shared across
 conjugations and chapters. Re-enabling the checkbox resets that word’s count.
 Rerenders do not count as encounters. Existing confident-JLPT preferences still
 reduce initial hints; explicitly checking a word takes priority over that level.
-The global Show all / Hide all settings still override adaptive display.
+The global Show all / Hide all settings override adaptive display. Changing a
+word’s checkbox returns to adaptive mode so the choice takes effect immediately.
 
 The helper offers online dictionary search only when no definition is available
 (and no legacy explicit meaning-known flag is set). The × button, Escape, or a

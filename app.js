@@ -79,7 +79,7 @@ function refreshFurigana(){
    const p=parts[Number(node.dataset.index)],rt=node.querySelector('rt');
    if(rt)rt.style.visibility=visibleFurigana(p)?'visible':'hidden';
  });
- if($('wordFurigana')&&selected)$('wordFurigana').checked=wordNeedsFurigana(selected);
+ if($('wordFurigana')&&selected)$('wordFurigana').checked=visibleFurigana(selected);
 }
 function observeReading(){
  exposureObserver?.disconnect();
@@ -125,10 +125,12 @@ function showWord(p,countTap=true){
    (p.notes?.length?'<p id="conjugation">'+p.notes.map(esc).join(' · ')+'</p>':'')+
    (p.grammar||[]).map(g=>'<div class="grammar"><b>Possible grammar: '+esc(g.pattern)+' · '+esc(g.level)+' · OpenJLPT</b><p>'+esc(g.meaning)+'</p><p>'+esc(g.formation)+'</p><p class="muted">'+esc(g.notes)+'</p></div>').join('')+
    (p.morphology?'<details><summary>Morphological analysis</summary>'+p.morphology.map(t=>'<div>'+esc(t.surface)+' → '+esc(t.lemma)+' · '+esc([t.pos,t.detail,t.type,t.form].filter(v=>v&&v!=='*').join(' / '))+'</div>').join('')+'</details>':'')+
-   (p.r&&/\p{Script=Han}/u.test(p.w)?'<label><input id="wordFurigana" type="checkbox" '+(wordNeedsFurigana(p)?'checked':'')+'> Show furigana</label>':'')+
+   (p.r&&/\p{Script=Han}/u.test(p.w)?'<label><input id="wordFurigana" type="checkbox" '+(visibleFurigana(p)?'checked':'')+'> Show furigana</label>':'')+
    ((!p.m||p.m.startsWith('Meaning not available')||p.m.startsWith('Morphological analysis unavailable'))&&!x.meaningKnown?'<div class="actions"><button id="onlineLookup">Search dictionary online</button></div>':'');
  if($('wordFurigana'))$('wordFurigana').onchange=e=>{
    const show=e.target.checked;
+   // A direct word choice should work even after global Show all / Hide all.
+   if(prefs.furigana!=='adaptive'){prefs.furigana='adaptive';savePrefs();$('showFuri').value='adaptive'}
    x.encounters=show?0:x.encounters||0;
    x.readingReset=show;x.furiganaOverride=show?undefined:false;
    delete x.readingKnown;delete x.help;delete x.known;delete x.seen;
