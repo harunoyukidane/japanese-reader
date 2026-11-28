@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v24';
+const RELEASE = 'reader-v25';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
@@ -11,7 +11,15 @@ const HIDE_AFTER=5;
 let observedOccurrences=new Set(), exposureObserver;
 let tokenizerFailed=false, offlineFailed=false;
 function updateRetry(){ $('retryTokenizer').hidden=!(tokenizerFailed||offlineFailed) }
-let prefs={level:'N5',katakana:true,furigana:'adaptive',...readJSON('jp-reader-prefs',{})};
+const previousPrefs=readJSON('jp-reader-prefs',null);
+let prefs={level:'N5',katakana:true,furigana:'adaptive',...previousPrefs};
+// Existing saved choices count as completed setup when upgrading.
+prefs.setupComplete=prefs.setupComplete===true||!!(previousPrefs&&typeof previousPrefs.level==='string');
+let activeView='paste', restoringPosition=false, restoreFrame=0, progressTimer, renderedWithEngine=false;
+let readingSession=readJSON('jp-reader-session-v1',{lastId:null,positions:{}});
+if(!readingSession||typeof readingSession!=='object')readingSession={lastId:null,positions:{}};
+if(!readingSession.positions||typeof readingSession.positions!=='object')readingSession.positions={};
+function saveSession(){saveJSON('jp-reader-session-v1',readingSession)}
 let vocab=readJSON('jp-vocab-v2',{});
 if(!vocab || typeof vocab!=='object'||Array.isArray(vocab))vocab={};
 let tokenizerStatus='Loading Japanese tokenizer…';
@@ -45,14 +53,60 @@ function remove(id){return new Promise((resolve,reject)=>{
  const tx=db.transaction('texts','readwrite');tx.objectStore('texts').delete(id);
  tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
 })}
+function capturePosition(){
+ if(!current||activeView!=='reader'||restoringPosition||$('preferences').open||!renderedWithEngine)return null;
+ const position={scrollY:window.scrollY};
+ const rect=$('reading').getBoundingClientRect();
+ const token=document.elementFromPoint(Math.max(8,rect.left+12),82)?.closest('[data-index]');
+ if(engine&&token&&$('reading').contains(token)){
+   position.anchor=Number(token.dataset.index);position.offset=token.getBoundingClientRect().top;
+ }
+ return position;
+}
+function saveReadingPosition(){
+ const position=capturePosition();
+ if(position){readingSession.positions[current.id]=position;saveSession()}
+}
+function restorePosition(id,position){
+ cancelAnimationFrame(restoreFrame);restoringPosition=true;
+ restoreFrame=requestAnimationFrame(()=>{restoreFrame=requestAnimationFrame(()=>{
+   if(current?.id===id&&activeView==='reader'){
+     const token=engine&&Number.isInteger(position.anchor)?$('reading').querySelector('[data-index="'+position.anchor+'"]'):null;
+     const top=token&&Number.isFinite(position.offset)?window.scrollY+token.getBoundingClientRect().top-position.offset:Number(position.scrollY)||0;
+     window.scrollTo(0,Math.max(0,top));
+   }
+   restoringPosition=false;
+ })});
+}
 function tab(which){
+ if(which!==activeView)saveReadingPosition();
  if(which!=='reader')exposureObserver?.disconnect();
- for(const name of ['paste','library','reader'])$(name+'View').style.display=which===name?'block':'none';
- $('tabPaste').classList.toggle('active',which==='paste');$('tabCache').classList.toggle('active',which==='library');closePopup();
+ activeView=which;
+ $('pasteView').hidden=which!=='paste';$('readerView').hidden=which!=='reader';
+ closePopup();closeSettings();
+}
+function closeSettings(){ $('settingsMenu').hidden=true;$('settingsButton').setAttribute('aria-expanded','false') }
+function closeLibrary(restoreFocus=false){
+ $('libraryView').hidden=true;$('navBackdrop').hidden=true;
+ $('tabCache').setAttribute('aria-expanded','false');$('mainContent').inert=false;document.body.classList.remove('drawerOpen');
+ if(restoreFocus)$('tabCache').focus();
+}
+async function refreshLibrary(){
+ const docs=await store('readonly','all');docs.sort((a,b)=>(b.updated||0)-(a.updated||0));
+ $('library').innerHTML=docs.length?docs.map(d=>'<div class="entry"><button data-open="'+esc(d.id)+'"'+(current?.id===d.id?' aria-current="page"':'')+'>'+esc(d.title)+'</button><button data-delete="'+esc(d.id)+'" aria-label="Delete '+esc(d.title)+'">×</button></div>').join(''):'<p class="muted">No saved texts yet. Use + to add one.</p>';
+ return docs;
 }
 async function library(){
- tab('library');const docs=await store('readonly','all');docs.sort((a,b)=>(b.updated||0)-(a.updated||0));
- $('library').innerHTML=docs.length?docs.map(d=>'<div class="entry"><strong>'+esc(d.title)+'</strong><div class="muted">'+d.text.length+' characters</div><button data-open="'+esc(d.id)+'">Read</button><button data-delete="'+esc(d.id)+'">Delete</button></div>').join(''):'<p class="muted">No cached text yet.</p>';
+ if(!$('libraryView').hidden){closeLibrary(true);return}
+ saveReadingPosition();closeSettings();closePopup();await refreshLibrary();
+ $('libraryView').hidden=false;$('navBackdrop').hidden=false;$('tabCache').setAttribute('aria-expanded','true');
+ $('mainContent').inert=true;document.body.classList.add('drawerOpen');$('closeLibrary').focus();
+}
+function openPreferences(){
+ saveReadingPosition();closeSettings();closeLibrary();syncPreferences();
+ $('firstTimeHint').hidden=prefs.setupComplete;$('closePreferences').hidden=!prefs.setupComplete;
+ $('savePreferences').textContent=prefs.setupComplete?'Done':'Start reading';
+ if(!$('preferences').open)$('preferences').showModal();
 }
 function parse(text){
  // Without morphology, preserve text and offer manual lookup without guessed
@@ -87,7 +141,7 @@ function observeReading(){
  exposureObserver=new IntersectionObserver(entries=>{
    let changed=false;
    for(const entry of entries){
-     if(!entry.isIntersecting||document.visibilityState!=='visible')continue;
+     if(!entry.isIntersecting||document.visibilityState!=='visible'||$('preferences').open||!$('libraryView').hidden)continue;
      const index=Number(entry.target.dataset.index),p=$('reading')._parts[index];
      if(!p?.r||! /\p{Script=Han}/u.test(p.w))continue;
      const id=index+'|'+keyOf(p);
@@ -100,8 +154,9 @@ function observeReading(){
  },{threshold:0.5});
  $('reading').querySelectorAll('[data-index]').forEach(node=>exposureObserver.observe(node));
 }
-function render(){
+function render(position){
  if(!current)return;
+ const savedPosition=position||capturePosition()||readingSession.positions[current.id]||{scrollY:0};
  $('readerTitle').textContent=current.title;
  const parts=parse(current.text);
  $('reading').innerHTML=parts.map((p,i)=>{
@@ -110,9 +165,15 @@ function render(){
    const ruby=p.r&&/\p{Script=Han}/u.test(p.w)?'<ruby>'+esc(p.w)+'<rt'+(visibleFurigana(p)?'':' style="visibility:hidden"')+'>'+esc(p.r)+'</rt></ruby>':esc(p.w);
    return '<span class="token" role="button" tabindex="0" data-index="'+i+'" aria-label="'+esc(p.w)+'">'+ruby+'</span>';
  }).join('');
- $('reading')._parts=parts;$('showFuri').value=prefs.furigana;closePopup();observeReading();
+ $('reading')._parts=parts;renderedWithEngine=!!engine;$('showFuri').value=prefs.furigana;closePopup();observeReading();
+ if(activeView==='reader')restorePosition(current.id,savedPosition);
 }
-async function openDoc(id){current=await store('readonly',id);if(!current)return;observedOccurrences=new Set();tab('reader');render();window.scrollTo(0,0)}
+async function openDoc(id){
+ saveReadingPosition();const doc=await store('readonly',id);if(!doc)return false;
+ current=doc;observedOccurrences=new Set();tab('reader');closeLibrary();
+ readingSession.lastId=id;saveSession();$('editText').disabled=false;
+ render(readingSession.positions[id]||{scrollY:0});await refreshLibrary();return true;
+}
 let lastToken;
 function closePopup(){ $('panel').style.display='none';$('popupBackdrop').style.display='none' }
 function showWord(p,countTap=true){
@@ -192,17 +253,43 @@ $('reading').addEventListener('click',e=>{const node=e.target.closest('[data-ind
 $('reading').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const node=e.target.closest('[data-index]');if(node){e.preventDefault();node.click()}}});
 // Keep focus within the helper while it is open.
 $('panel').addEventListener('keydown',e=>{if(e.key!=='Tab')return;const els=[...$('panel').querySelectorAll('button,input,summary')];const first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){closePopup();lastToken?.focus()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('preferences').open){if(!$('libraryView').hidden)closeLibrary(true);else if(!$('settingsMenu').hidden){closeSettings();$('settingsButton').focus()}else{closePopup();lastToken?.focus()}}});
 $('openText').onclick=async()=>{
  try{const text=$('source').value;if(!text.trim())return alert('Paste Japanese text first.');
  const doc={id:crypto.randomUUID(),title:$('title').value.trim()||'Untitled text',text,updated:Date.now()};
  await store('readwrite',doc);await openDoc(doc.id)}catch(e){alert('Could not cache text: '+e.message)}
 };
-$('tabPaste').onclick=()=>tab('paste');$('tabCache').onclick=library;$('back').onclick=library;
+$('tabPaste').onclick=()=>{$('title').value='';$('source').value='';tab('paste');closeLibrary();$('source').focus()};$('tabCache').onclick=library;
+$('closeLibrary').onclick=()=>closeLibrary(true);$('navBackdrop').onclick=()=>closeLibrary(true);
+$('settingsButton').onclick=()=>{const open=$('settingsMenu').hidden;closeLibrary();$('settingsMenu').hidden=!open;$('settingsButton').setAttribute('aria-expanded',String(open))};
+$('openPreferences').onclick=openPreferences;
+$('savePreferences').onclick=()=>{prefs.setupComplete=true;savePrefs();$('preferences').close()};
+$('closePreferences').onclick=()=>$('preferences').close();
+$('preferences').addEventListener('cancel',e=>{if(!prefs.setupComplete)e.preventDefault()});
+$('preferences').addEventListener('close',()=>{if(current&&activeView==='reader')render();$('settingsButton').focus()});
+document.addEventListener('click',e=>{if(!e.target.closest('#settingsMenu,#settingsButton'))closeSettings()});
+$('libraryView').addEventListener('keydown',e=>{if(e.key!=='Tab')return;const buttons=[...$('libraryView').querySelectorAll('button:not(:disabled)')];const first=buttons[0],last=buttons.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}});
+window.addEventListener('scroll',()=>{clearTimeout(progressTimer);progressTimer=setTimeout(saveReadingPosition,150)},{passive:true});
+window.addEventListener('pagehide',saveReadingPosition);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveReadingPosition();else if(activeView==='reader')observeReading()});
 $('showFuri').onchange=e=>{prefs.furigana=e.target.value;savePrefs();render()};
-$('editText').onclick=()=>{$('title').value=current.title;$('source').value=current.text;tab('paste')};
-$('library').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.open)await openDoc(b.dataset.open);if(b.dataset.delete&&confirm('Delete this cached text?')){await remove(b.dataset.delete);await library()}};
-$('clearAll').onclick=async()=>{if(confirm('Delete all cached texts?')){for(const d of await store('readonly','all'))await remove(d.id);await library()}};
+$('editText').onclick=()=>{if(!current)return;$('title').value=current.title;$('source').value=current.text;tab('paste');closeLibrary()};
+$('library').onclick=async e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.open)await openDoc(b.dataset.open);
+ if(b.dataset.delete&&confirm('Delete this saved text?')){
+   const id=b.dataset.delete;await remove(id);delete readingSession.positions[id];
+   if(readingSession.lastId===id)readingSession.lastId=null;
+   if(current?.id===id){current=null;$('editText').disabled=true;tab('paste')}
+   saveSession();await refreshLibrary();
+ }
+};
+$('clearAll').onclick=async()=>{
+ if(confirm('Delete all saved texts?')){
+   for(const d of await store('readonly','all'))await remove(d.id);
+   current=null;readingSession={lastId:null,positions:{}};saveSession();$('editText').disabled=true;tab('paste');await refreshLibrary();
+ }
+};
 function validateBackup(data){
  if(!data||![1,2].includes(data.version)||!Array.isArray(data.docs))throw Error('Invalid backup format');
  if(!data.docs.every(d=>d&&typeof d.id==='string'&&typeof d.text==='string'&&typeof d.title==='string'))throw Error('Invalid chapter in backup');
@@ -220,7 +307,7 @@ $('backupFile').onchange=async e=>{
  try{const file=e.target.files[0];if(!file)return;const data=validateBackup(JSON.parse(await file.text()));
  // A single chapter transaction makes invalid/quota-failed imports atomic.
  await new Promise((resolve,reject)=>{const tx=db.transaction('texts','readwrite');for(const d of data.docs)tx.objectStore('texts').put(d);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Import aborted'))});
- vocab={...vocab,...data.vocab};persist();if(data.prefs){prefs={...prefs,...data.prefs};savePrefs();syncPreferences()}if(current)render();alert('Backup imported.');
+ vocab={...vocab,...data.vocab};persist();if(data.prefs){prefs={...prefs,...data.prefs};savePrefs();syncPreferences()}if(current)render();await refreshLibrary();alert('Backup imported.');
  }catch(e){alert('Import failed: '+e.message)}finally{e.target.value=''}
 };
 function syncPreferences(){$('jlptLevel').value=prefs.level;$('katakanaHelper').checked=prefs.katakana;$('showFuri').value=prefs.furigana}
@@ -228,5 +315,11 @@ syncPreferences();
 $('jlptLevel').onchange=e=>{prefs.level=e.target.value;savePrefs();render()};
 $('katakanaHelper').onchange=e=>{prefs.katakana=e.target.checked;savePrefs();render()};
 $('retryTokenizer').onclick=()=>{resetWorkerReady();cacheOffline();loadTokenizer()};
-initDB().then(()=>{tab('paste');$('openText').disabled=false}).catch(e=>{$('storageStatus').textContent='Chapter storage unavailable: '+e.message});
+initDB().then(async()=>{
+ const docs=await refreshLibrary();
+ const resumed=readingSession.lastId&&await openDoc(readingSession.lastId);
+ if(!resumed){if(docs.length)await openDoc(docs[0].id);else tab('paste')}
+ $('openText').disabled=false;$('tabCache').disabled=false;
+ if(!prefs.setupComplete)openPreferences();
+}).catch(e=>{$('storageStatus').textContent='Chapter storage unavailable: '+e.message});
 loadTokenizer();cacheOffline();
