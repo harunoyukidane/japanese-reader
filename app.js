@@ -1,21 +1,40 @@
-const $=id=>document.getElementById(id);const DB='jp-reader-v2';let db,current=null,showAll=true,selected=null;const wordMap=new Map(window.JP_WORDS.map(([w,r,m])=>[w,{r,m}]));const grammarMap=new Map((window.JP_GRAMMAR||[]).map(g=>[g.pattern,g]));const katakanaMap=new Map([["ファイ","Phi — name of the fantasy world"],["ロンド","Rondo — name of the forest"],["ミカエル","Michael — character name"],["ドラゴン","dragon"],["イメージ","mental image"],["ナイフ","knife"],["レンズ","lens"],["スキル","skill"],["コップ","cup"],["ベッド","bed"],["サバイバル","survival"]]);const sorted=[...new Set([...wordMap.keys(),...grammarMap.keys()])].filter(w=>!(/^[ァ-ヺー・]+$/.test(w))).sort((a,b)=>b.length-a.length);// Recognise common inflections of dictionary verbs, retaining the lemma for JLPT lookup.
+const $=id=>document.getElementById(id);const DB='jp-reader-v2';let db,current=null,showAll=true,selected=null;const wordMap=new Map(window.JP_WORDS.map(([w,r,m])=>[w,{r,m}]));const grammarMap=new Map((window.JP_GRAMMAR||[]).map(g=>[g.pattern,g]));const katakanaMap=new Map([["ファイ","Phi — name of the fantasy world"],["ロンド","Rondo — name of the forest"],["ミカエル","Michael — character name"],["ドラゴン","dragon"],["イメージ","mental image"],["ナイフ","knife"],["レンズ","lens"],["スキル","skill"],["コップ","cup"],["ベッド","bed"],["サバイバル","survival"]]);const sorted=[...new Set([...wordMap.keys(),...grammarMap.keys()])].filter(w=>!(/^[ァ-ヺー・]+$/.test(w))).sort((a,b)=>b.length-a.length);// Dictionary-form conjugations. These are heuristic candidates, not full morphology.
 const inflected=new Map();
 function registerInflection(form,lemma,reading,meaning,formName){
  if(!form||wordMap.has(form)||inflected.has(form))return;
  inflected.set(form,{w:form,r:reading,m:meaning+' ('+formName+' of '+lemma+')',lemma,formName});
 }
+const godan={
+ 'う':['った','って','わない','える','います','いました','おう'],
+ 'つ':['った','って','たない','てる','ちます','ちました','とう'],
+ 'る':['った','って','らない','れる','ります','りました','ろう'],
+ 'む':['んだ','んで','まない','める','みます','みました','もう'],
+ 'ぶ':['んだ','んで','ばない','べる','びます','びました','ぼう'],
+ 'ぬ':['んだ','んで','なない','ねる','にます','にました','のう'],
+ 'く':['いた','いて','かない','ける','きます','きました','こう'],
+ 'ぐ':['いだ','いで','がない','げる','ぎます','ぎました','ごう'],
+ 'す':['した','して','さない','せる','します','しました','そう']
+};
 for(const [lemma,entry] of wordMap){
- const ending=lemma.slice(-1),stem=lemma.slice(0,-1),rs=entry.r.slice(0,-1);
- if(ending==='る'&&/[いえきけしせちてにねひへみめりれぎげじぜぢでびべぴぺ]/.test(entry.r.slice(-2,-1))){
-  for(const [suffix,readSuffix,label] of [['た','た','past'],['て','て','te-form'],['ない','ない','negative'],['られる','られる','passive/potential'],['られた','られた','past passive/potential'],['られない','られない','negative passive/potential']])registerInflection(stem+suffix,lemma,rs+readSuffix,entry.m,label);
- }else{
-  const forms={う:['った','って','わない','える'],つ:['った','って','たない','てる'],る:['った','って','らない','れる'],む:['んだ','んで','まない','める'],ぶ:['んだ','んで','ばない','べる'],ぬ:['んだ','んで','なない','ねる'],く:['いた','いて','かない','ける'],ぐ:['いだ','いで','がない','げる'],す:['した','して','さない','せる']};
-  if(forms[ending]){
-   const labels=['past','te-form','negative','potential'];
-   forms[ending].forEach((suffix,i)=>registerInflection(stem+suffix,lemma,rs+suffix,entry.m,labels[i]));
-  }
+ const end=lemma.slice(-1),stem=lemma.slice(0,-1),rs=entry.r.slice(0,-1);
+ if(!entry.r||!end)continue;
+ if(lemma==='する'||lemma.endsWith('する')){
+  const base=lemma.slice(0,-2),rb=entry.r.slice(0,-2);
+  [['した','した','past'],['して','して','te-form'],['しない','しない','negative'],['します','します','polite'],['しました','しました','polite past'],['できる','できる','potential'],['される','される','passive'],['しよう','しよう','volitional']].forEach(([s,r,n])=>registerInflection(base+s,lemma,rb+r,entry.m,n));
+ }else if(lemma==='来る'){
+  [['来た','きた','past'],['来て','きて','te-form'],['来ない','こない','negative'],['来ます','きます','polite'],['来られる','こられる','potential/passive'],['来よう','こよう','volitional']].forEach(([s,r,n])=>registerInflection(s,lemma,r,entry.m,n));
+ }else if(end==='る'&&/[いえきけしせちてにねひへみめりれぎげじぜぢでびべぴぺ]/.test(entry.r.slice(-2,-1))&&!['入る','走る','帰る','切る','知る','要る','滑る','減る','喋る','焦る'].includes(lemma)){
+  [['た','た','past'],['て','て','te-form'],['ない','ない','negative'],['ます','ます','polite'],['ました','ました','polite past'],['られる','られる','potential/passive'],['られた','られた','past potential/passive'],['よう','よう','volitional'],['れば','れば','conditional'],['ろ','ろ','imperative'],['させる','させる','causative']].forEach(([suffix,r,n])=>registerInflection(stem+suffix,lemma,rs+r,entry.m,n));
+ }else if(godan[end]){
+  const labels=['past','te-form','negative','potential','polite','polite past','volitional'];
+  godan[end].forEach((suffix,i)=>registerInflection(stem+suffix,lemma,rs+suffix,entry.m,labels[i]));
+  if(lemma==='行く'){registerInflection('行った',lemma,'いった',entry.m,'past');registerInflection('行って',lemma,'いって',entry.m,'te-form')}
+ }else if(end==='い'&&entry.r.endsWith('い')){
+  [['かった','かった','past'],['くない','くない','negative'],['くなかった','くなかった','negative past'],['くて','くて','te-form'],['ければ','ければ','conditional'],['そう','そう','appearance']].forEach(([suffix,r,n])=>registerInflection(stem+suffix,lemma,rs+r,entry.m,n));
  }
 }
+// 初めて is commonly an adverb, distinct from 始めて (the verb te-form).
+inflected.delete('初めて');
 const inflectedSorted=[...inflected.keys()].sort((a,b)=>b.length-a.length);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const JLPT_RANK={none:0,N5:1,N4:2,N3:3,N2:4,N1:5};const COMMON_LEVELS={水:'N5',火:'N5',山:'N5',家:'N5',本:'N5',紙:'N5',手:'N5',目:'N5',日本:'N5',学校:'N5',時間:'N5',世界:'N4',生活:'N4',自分:'N4',必要:'N4',最初:'N4',最後:'N4',気持ち:'N4',料理:'N4',食事:'N4',問題:'N4',方法:'N4',考える:'N4',始める:'N5',終わる:'N5',読む:'N5',書く:'N5',作る:'N5',思う:'N5',行く:'N5',来る:'N5',入る:'N5',出る:'N5',分かる:'N5',見える:'N4',使う:'N4',続ける:'N4',成功:'N3',失敗:'N3',準備:'N3',説明:'N3',研究:'N3',技術:'N3',自然:'N3',危険:'N3',原因:'N3',結果:'N3'};const ESTIMATED_LEVELS={用意:'N4',植物:'N3',図鑑:'N2',周囲:'N3',以内:'N3',実験:'N3',呪文:'Fantasy',翌日:'N3',疑問:'N3',知識:'N3',利用:'N3',理解:'N3',目的:'N3',理由:'N4',状況:'N3',判断:'N3',行動:'N3',発見:'N3',経験:'N3',重要:'N3',突然:'N3',普通:'N4',特別:'N4',安全:'N4',可能性:'N3',表現:'N3',主人公:'N3',試行錯誤:'N1',質素:'N2',浴室:'N3',浴槽:'N2',貯蔵庫:'N2',摩擦:'N2',分子:'N2',原子:'N2',振動:'N2',温度:'N4',湿度:'N2',砂漠:'N3',乾燥:'N3',物質:'N2',質量:'N2',水素結合:'Specialized',絶対零度:'Specialized',凸レンズ:'Specialized',魔法:'Fantasy',魔物:'Fantasy',異世界:'Fantasy',転生:'Fantasy',水属性:'Fantasy',水魔法:'Fantasy',結界:'Fantasy',詠唱:'Fantasy',膨大:'N2',深淵:'N1',謎:'N3',能力:'N3'};function levelOf(p){return p.grammar?p.grammar.level||'Unclassified':p.katakana?'Katakana / name':p.unknown?'Unclassified':ESTIMATED_LEVELS[p.w]||COMMON_LEVELS[p.w]||'Unclassified'};
 // OpenJLPT (CC BY-SA 4.0): community JLPT levels, not official exam lists.
