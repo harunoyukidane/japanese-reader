@@ -136,7 +136,7 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   assert.equal(await page.evaluate(()=>vocab['作る|つくる'].encounters),0);assert.equal(await page.locator('#onlineLookup').count(),0);await page.locator('#dismiss').click();
   assert.equal(await page.locator('#reading rt').first().evaluate(el=>getComputedStyle(el).visibility),'visible');
   pass(name+': automatic hiding can be reset with the single checkbox');
-  const unknownParts=await read(page,'ヴァルゼリア');await popup(page,unknownParts,unknownParts[0].lemma);assert.equal(await page.locator('#onlineLookup').count(),1);await page.locator('#dismiss').click();
+  const unknownParts=await read(page,'蒼焔竜');const unknown=unknownParts.find(p=>p.w&&p.m.startsWith('Meaning not available'));assert.ok(unknown,'unknown fantasy vocabulary');await popup(page,unknownParts,unknown.lemma);assert.equal(await page.locator('#onlineLookup').count(),1);await page.locator('#dismiss').click();
   assert.equal(await page.locator('#retryTokenizer').isVisible(),false);pass(name+': dictionary search only for missing meanings; retry hidden after successful loading');
   // A fresh page while the entire browser context is offline must recreate its
   // tokenizer from cached resources and reopen the stored chapter.
