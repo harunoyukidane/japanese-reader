@@ -110,8 +110,8 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   await importPage.waitForTimeout(250);assert.equal(await importPage.evaluate(async()=>(await store('readonly','all')).length),countBefore);assert.ok(dialogs.some(x=>x.startsWith('Import failed:')));pass(name+': invalid import does not partly modify chapters');await clean.close();
   // Repetition means an occurrence scrolled into view, not an incidental render.
   await page.locator('#jlptLevel').selectOption('none');
-  await page.locator('#showFuri').selectOption('adaptive');
   await read(page,'作った。','Repetition reset');
+  await page.locator('#showFuri').selectOption('adaptive');
   parts=await page.locator('#reading').evaluate(el=>el._parts);await popup(page,parts,'作る');
   await page.locator('#wordFurigana').uncheck();await page.locator('#wordFurigana').check();
   assert.equal(await page.evaluate(()=>vocab['作る|つくる'].encounters),0);
