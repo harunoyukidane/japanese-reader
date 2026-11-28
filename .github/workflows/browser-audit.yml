@@ -17,6 +17,7 @@ jobs:
       - run: npm install --no-save kuromoji@0.1.2
       - run: node tests/morphology.cjs
   audit:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -47,4 +48,25 @@ jobs:
         if: always()
         with:
           name: regression-evidence
+          path: evidence/
+  live:
+    if: github.ref == 'refs/heads/main'
+    needs: [morphology, regression]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/wait-live.cjs
+      - run: node tests/browser.cjs
+        env:
+          BASE_URL: https://harunoyukidane.github.io/japanese-reader/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-deployment-evidence
           path: evidence/

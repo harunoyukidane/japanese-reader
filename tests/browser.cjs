@@ -20,7 +20,7 @@ async function ready(page,url){
  await page.waitForFunction(()=>typeof engine!=='undefined'&&engine!==null,null,{timeout:120000});
  await page.waitForFunction(()=>document.querySelector('#offlineStatus').textContent.startsWith('Offline resources ready'),null,{timeout:120000});
 }
-async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===lemma);assert.ok(index>=0,'lemma '+lemma);await page.locator(`[data-index="${index}"]`).click();await page.locator('#panel').waitFor({state:'visible'});return page.locator('#panel').innerText()}
+async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===lemma);assert.ok(index>=0,'lemma '+lemma);const token=page.locator(`[data-index="${index}"]`);if(await page.evaluate(()=>navigator.maxTouchPoints>0))await token.tap();else await token.click();await page.locator('#panel').waitFor({state:'visible'});return page.locator('#panel').innerText()}
 (async()=>{
  fs.mkdirSync('evidence',{recursive:true});
  let url=process.env.BASE_URL;
@@ -28,11 +28,31 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   server=http.createServer((req,res)=>{
    let pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname).replace(/^\/japanese-reader\//,'/');
    if(pathname==='/')pathname='/index.html';const file=path.resolve('.'+pathname);
+   if(pathname==='/legacy-worker.js'){
+    res.setHeader('Content-Type','application/javascript');return res.end("self.addEventListener('install',e=>e.waitUntil(caches.open('jp-reader-shell-v22').then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>e.respondWith(fetch(e.request)));");
+   }
    if(!file.startsWith(process.cwd()+path.sep)){res.writeHead(403);return res.end()}
    fs.readFile(file,(e,body)=>{if(e){res.writeHead(404);res.end('Not found');return}res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.html')?'text/html':'application/octet-stream');res.end(body)});
   });await new Promise(resolve=>server.listen(8080,'127.0.0.1',resolve));url='http://127.0.0.1:8080/japanese-reader/';
  }
  browser=await chromium.launch();
+ if(server){
+  const oldContext=await browser.newContext(),oldPage=await oldContext.newPage();
+  await oldPage.route('**/app.js?v=23',r=>r.fulfill({contentType:'application/javascript',body:''}));
+  await oldPage.goto(url,{waitUntil:'load'});
+  await oldPage.evaluate(async()=>{
+   await navigator.serviceWorker.register('./legacy-worker.js');await navigator.serviceWorker.ready;
+   if(!navigator.serviceWorker.controller)await new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
+   await(await caches.open('unrelated-reader')).put('./unrelated',new Response('preserve me'));
+   localStorage.setItem('jp-vocab-v2',JSON.stringify({'初めて|はじめて':{familiarity:'Known'}}));
+   await new Promise((resolve,reject)=>{const r=indexedDB.open('jp-reader-v2',1);r.onupgradeneeded=()=>r.result.createObjectStore('texts',{keyPath:'id'});r.onsuccess=()=>{const db=r.result,tx=db.transaction('texts','readwrite');tx.objectStore('texts').put({id:'pre-upgrade',title:'Old cached chapter',text:'初めてお湯を作った。',updated:1});tx.oncomplete=()=>{db.close();resolve()};tx.onerror=reject};r.onerror=reject});
+  });
+  await oldPage.unroute('**/app.js?v=23');await ready(oldPage,url);
+  await oldPage.locator('#tabCache').click();await oldPage.locator('[data-open="pre-upgrade"]').click();
+  const oldParts=await oldPage.locator('#reading').evaluate(el=>el._parts);const oldText=await popup(oldPage,oldParts,'初めて');assert.match(oldText,/Personal familiarity: Known/);
+  const keys=await oldPage.evaluate(()=>caches.keys());assert.ok(keys.includes('unrelated-reader'));assert.ok(!keys.includes('jp-reader-shell-v22'));
+  pass('Upgrade from active v22 worker preserves old IndexedDB chapter and familiarity, removes only own old cache');await oldContext.close();
+ }
  for(const device of [{name:'desktop',viewport:{width:1280,height:900}},{name:'android',viewport:{width:412,height:915},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36'}]){
   const {name,...options}=device;const context=await browser.newContext({...options,acceptDownloads:true});const page=await context.newPage();page.setDefaultTimeout(15000);
   const errors=[],network=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(/kuromoji|dat.gz/.test(r.url()))network.push({url:r.url(),status:r.status(),serviceWorker:r.fromServiceWorker()})});
@@ -57,6 +77,10 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   assert.ok(parts.some(p=>p.level==='Unclassified'));pass(name+': fantasy text and unknown classifications preserved',parts);
   parts=await read(page,'食べられなかった');let text=await popup(page,parts,'食べる');assert.match(text,/Potential \/ passive \/ honorific/);assert.match(text,/context determines/);await page.locator('#dismiss').click();pass(name+': ambiguity explicitly displayed');
   parts=await read(page,'読んでいる');text=await popup(page,parts,'読む');assert.match(text,/Progressive/);assert.match(text,/OpenJLPT/);assert.match(text,/〜ている/);await page.locator('#dismiss').click();pass(name+': grammar construction and data source displayed');
+  for(const [input,pattern,level] of [['しなければならない','なければならない','N5'],['勉強してしまった','てしまう','N4'],['行くわけではない','わけではない','N3'],['行ったものの','ものの','N2'],['とはいえ、行く','とはいえ','N1']]) {
+   const grammarParts=await read(page,input);const p=grammarParts.find(p=>p.grammar?.some(g=>g.pattern.includes(pattern)&&g.level===level));assert.ok(p,'grammar '+pattern+' '+level);
+   text=await popup(page,grammarParts,p.lemma);assert.ok(text.includes(pattern));assert.ok(text.includes(level+' · OpenJLPT'));await page.locator('#dismiss').click();pass(name+': actual grammar '+level,{input,pattern});
+  }
   parts=await read(page,'作った。作る。','Persistence fixture');await popup(page,parts,'作る');
   await page.locator('[data-familiarity="Familiar"]').click();await page.locator('#meaningKnown').click();await page.locator('#readingKnown').click();await page.locator('#dismiss').click();
   await page.locator('#showFuri').selectOption('none');await page.locator('#jlptLevel').selectOption('N3');await page.locator('#katakanaHelper').uncheck();
@@ -90,6 +114,10 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   await offline.screenshot({path:`evidence/${name}-offline.png`,fullPage:true});pass(name+': new offline page loads shell, Kuromoji, dictionary, chapter, popup and familiarity');
   assert.deepEqual(errors,[]);pass(name+': no uncaught JavaScript errors');await context.close();
  }
+ const fallbackContext=await browser.newContext();const fallback=await fallbackContext.newPage();
+ await fallback.route('**/build/kuromoji.js',r=>r.abort());await fallback.goto(url,{waitUntil:'domcontentloaded'});
+ await fallback.waitForFunction(()=>document.querySelector('#tokenizerStatus').textContent.startsWith('Tokenizer unavailable'),null,{timeout:20000});
+ const fallbackParts=await read(fallback,'蒼焔竜は食べられなかった。');assert.ok(fallbackParts.every(p=>p.raw!==undefined||(!p.r&&p.level==='Unclassified')));pass('Tokenizer download failure: readable text, no invented readings or classifications');await fallbackContext.close();
  report.status='PASS';
 })().catch(error=>{report.status='FAIL';report.error=error.stack;console.error('BROWSER-FAIL',error);process.exitCode=1}).finally(async()=>{
  if(browser)await browser.close();if(server)await new Promise(resolve=>server.close(resolve));

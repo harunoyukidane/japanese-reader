@@ -78,8 +78,8 @@ function render(){
 async function openDoc(id){current=await store('readonly',id);if(!current)return;tab('reader');render();window.scrollTo(0,0)}
 let lastToken;
 function closePopup(){ $('panel').style.display='none';$('popupBackdrop').style.display='none' }
-function showWord(p){
- selected=p;const x=stateOf(p);x.taps=(x.taps||0)+1;persist();
+function showWord(p,countTap=true){
+ selected=p;const x=stateOf(p);if(countTap)x.taps=(x.taps||0)+1;persist();
  const panel=$('panel');panel.style.display='block';$('popupBackdrop').style.display='block';
  panel.innerHTML='<strong>'+esc(p.w)+'</strong><div id="wordReading">'+esc(p.r||'Reading unavailable — no reading guessed')+'</div>'+
    (p.proper?'<p class="muted">Proper name: this dictionary reading may differ in the story.</p>':'')+
@@ -93,7 +93,7 @@ function showWord(p){
    (p.r&&/\p{Script=Han}/u.test(p.w)?'<label><input id="wordFurigana" type="checkbox" '+(visibleFurigana(p)?'checked':'')+'> Show this word’s furigana in adaptive mode</label>':'')+
    '<div class="actions"><button id="onlineLookup">Search dictionary online</button><button id="dismiss">Close</button></div>';
  panel.querySelectorAll('[data-familiarity]').forEach(b=>b.onclick=()=>{x.familiarity=b.dataset.familiarity;persist();$('familiarityLabel').textContent=x.familiarity});
- function updateReading(known){x.readingKnown=known;x.furiganaOverride=!known;x.help=!known;persist();render();showWord(p)}
+ function updateReading(known){x.readingKnown=known;x.furiganaOverride=!known;x.help=!known;if(!known)x.helpEvents=(x.helpEvents||0)+1;persist();render();showWord(p,false)}
  $('meaningKnown').onclick=()=>{x.meaningKnown=true;persist();$('meaningKnown').textContent='Meaning marked known'};
  $('readingKnown').onclick=()=>updateReading(true);$('needHelp').onclick=()=>updateReading(false);
  if($('wordFurigana'))$('wordFurigana').onchange=e=>updateReading(!e.target.checked);
@@ -104,7 +104,7 @@ async function loadTokenizer(){
  $('retryTokenizer').disabled=true;tokenizerStatus='Loading Japanese tokenizer…';$('tokenizerStatus').textContent=tokenizerStatus;
  try{
    if(!window.kuromoji) {
-     await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=CDN+'build/kuromoji.js';s.onload=resolve;s.onerror=()=>reject(Error('Kuromoji script unavailable'));document.head.append(s)});
+     await new Promise((resolve,reject)=>{const s=document.createElement('script');const timer=setTimeout(()=>reject(Error('Kuromoji script loading timed out')),30000);s.src=CDN+'build/kuromoji.js';s.onload=()=>{clearTimeout(timer);resolve()};s.onerror=()=>{clearTimeout(timer);reject(Error('Kuromoji script unavailable'))};document.head.append(s)});
    }
    // Kuromoji uses path.join, which corrupts absolute CDN URLs. The worker
    // exposes a same-origin dictionary route backed by pinned, cached CDN bytes.
@@ -125,9 +125,20 @@ workerReady.catch(()=>{});
 async function cacheOffline(){
  try{
    if(!('serviceWorker' in navigator))throw Error('Service workers not supported');
-   await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
-   const registration=await navigator.serviceWorker.ready;
-   if(!navigator.serviceWorker.controller)await new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
+   const registration=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
+   // .ready can resolve to the old v22 worker while the update is installing.
+   const incoming=registration.installing||registration.waiting;
+   if(incoming&&incoming.state!=='activated')await new Promise((resolve,reject)=>{
+     const timer=setTimeout(()=>reject(Error('Service worker update timed out')),60000);
+     const check=()=>{if(incoming.state==='activated'){clearTimeout(timer);resolve()}else if(incoming.state==='redundant'){clearTimeout(timer);reject(Error('Service worker installation failed'))}};
+     incoming.addEventListener('statechange',check);check();
+   });
+   await navigator.serviceWorker.ready;
+   if(navigator.serviceWorker.controller!==registration.active)await new Promise((resolve,reject)=>{
+     const timer=setTimeout(()=>reject(Error('Service worker control timed out')),30000);
+     const check=()=>{if(navigator.serviceWorker.controller===registration.active){clearTimeout(timer);navigator.serviceWorker.removeEventListener('controllerchange',check);resolve()}};
+     navigator.serviceWorker.addEventListener('controllerchange',check);check();
+   });
    resolveWorker();
    const channel=new MessageChannel();
    channel.port1.onmessage=e=>{$('offlineStatus').textContent=e.data.ok?'Offline resources ready (tokenizer, dictionaries and reader).':'Offline resources incomplete: '+e.data.error};

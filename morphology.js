@@ -33,7 +33,7 @@
     function dictionaryReading(w) {
       if (!lemmaReadings.has(w)) {
         const ts = tokenizer.tokenize(w);
-        lemmaReadings.set(w, ts.map(t => valid(t.reading) ? hira(t.reading) : han(t.surface_form) ? '' : t.surface_form).join(''));
+        lemmaReadings.set(w, ts.every(t=>valid(t.reading)||!han(t.surface_form)) ? ts.map(t => valid(t.reading) ? hira(t.reading) : t.surface_form).join('') : '');
       }
       return lemmaReadings.get(w);
     }
