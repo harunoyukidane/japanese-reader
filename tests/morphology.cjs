@@ -17,7 +17,9 @@ const cases=[
  ['食べたい','食べる','たべたい','Desire'],['書こう','書く','かこう','Volitional'],
  ['走れ','走る','はしれ','Imperative'],['美しかった','美しい','うつくしかった','Past'],
  ['起きている','起きる','おきている','Progressive'],['読んでしまった','読む','よんでしまった','Completion'],
- ['されなかった','する','されなかった','Potential'],['来なかった','来る','こなかった','Negative']
+ ['されなかった','する','されなかった','Potential'],['来なかった','来る','こなかった','Negative'],
+ ['読めなかった','読む','よめなかった','Potential'],['書けなかった','書く','かけなかった','Potential'],
+ ['取り戻した','取り戻す','とりもどした','Past'],['覗き込んだ','覗き込む','のぞきこんだ','compound']
 ];
 (async()=>{
  const tokenizer=await new Promise((resolve,reject)=>kuromoji.builder({dicPath:'node_modules/kuromoji/dict/'}).build((e,t)=>e?reject(e):resolve(t)));

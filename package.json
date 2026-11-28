@@ -1,0 +1,13 @@
+{
+  "name": "japanese-reader",
+  "private": true,
+  "scripts": {
+    "test:morphology": "node tests/morphology.cjs",
+    "test:browser": "node tests/browser.cjs",
+    "test": "npm run test:morphology && npm run test:browser"
+  },
+  "devDependencies": {
+    "kuromoji": "0.1.2",
+    "playwright": "1.51.1"
+  }
+}

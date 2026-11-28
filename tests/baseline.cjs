@@ -18,6 +18,13 @@ const inputs = ['初めて','始めて','作った','お湯を作った','食べ
     await page.waitForFunction(()=>typeof tokenizerStatus!=='undefined'&&!tokenizerStatus.startsWith('Loading'),{},{timeout:20000}).catch(e=>console.log('LIVE-TOKENIZER-TIMEOUT',e.message));
     console.log('LIVE-STATUS',JSON.stringify(await page.evaluate(()=>({url:location.href,title:document.title,tokenizerStatus:typeof tokenizerStatus==='undefined'?'undefined':tokenizerStatus,jlptStatus:typeof jlptStatus==='undefined'?'undefined':jlptStatus,vocab:typeof jlptWords==='undefined'?-1:jlptWords.size,grammar:typeof jlptGrammar==='undefined'?-1:jlptGrammar.size,bundled:!!window.OPENJLPT_VOCAB,html:document.body.innerText.slice(0,250)}))));
     console.log('BROWSER-INITIAL-ERRORS',JSON.stringify({errors,failed}));
+    if(!await page.evaluate(()=>typeof parse==='function')) {
+      await page.locator('#source').fill('初めてお湯を作った。');
+      await page.locator('#openText').click();
+      console.log('LIVE-READ-BUTTON',JSON.stringify({readingVisible:await page.locator('#readerView').isVisible(),errors}));
+      await page.screenshot({path:`evidence/baseline-${viewport.width}.png`,fullPage:true});
+      await context.close();continue;
+    }
     for(const input of inputs) {
       try {
       await page.locator('#source').fill(input);

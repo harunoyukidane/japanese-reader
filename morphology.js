@@ -52,11 +52,19 @@
           groups.push({raw:first.surface_form, start, end:start+first.surface_form.length});
           cursor=start+first.surface_form.length; i++; continue;
         }
-        let end = i + 1, rootIndex = i;
+        let end = i + 1, compound = false;
         // Honorific prefix plus a noun is one lexical unit only with a dictionary entry.
         if (first.pos === '接頭詞' && ts[end]?.pos === '名詞' && lexicon.has(first.surface_form + ts[end].surface_form)) end++;
         if (first.pos === '名詞' && first.pos_detail_1 === 'サ変接続' && lemmaOf(ts[end] || {}) === 'する') end++;
-        const predicate = ['動詞','形容詞'].includes(first.pos) ||
+        // Productive compound tails are grammatical constructions, not a table
+        // of individually patched words. Require a continuative-looking stem.
+        const tails=new Set(['込む','出す','続ける','始める','終わる','終える','切る','抜く','合う','上げる','直す']);
+        if(ts[end]?.pos==='動詞' && tails.has(lemmaOf(ts[end])) &&
+           ((first.pos==='動詞'&&(first.conjugated_form||'').startsWith('連用')) ||
+            (first.pos==='名詞'&&first.pos_detail_1!=='固有名詞'&&/\p{Script=Han}.*[ぁ-ゖ]$/u.test(first.surface_form)))) {
+          compound=true;end++;
+        }
+        const predicate = compound || ['動詞','形容詞'].includes(first.pos) ||
           first.pos_detail_1 === '形容動詞語幹' || end > i+1 && lemmaOf(ts[end-1]) === 'する';
         if (predicate) {
           while (end < ts.length) {
@@ -73,19 +81,34 @@
         }
         const tokens = ts.slice(i,end), w = tokens.map(t=>t.surface_form).join('');
         let lemma = lemmaOf(first);
-        if (end > i+1 && first.pos === '名詞' && first.pos_detail_1 === 'サ変接続' && lemmaOf(tokens[1]) === 'する') lemma=first.surface_form+'する';
+        if(compound)lemma=first.surface_form+lemmaOf(tokens[1]);
+        else if (end > i+1 && first.pos === '名詞' && first.pos_detail_1 === 'サ変接続' && lemmaOf(tokens[1]) === 'する') lemma=first.surface_form+'する';
         else if (first.pos === '接頭詞' && tokens[1]?.pos === '名詞') lemma=w;
         let r = tokens.every(t=>valid(t.reading) || !han(t.surface_form)) ?
           tokens.map(t=>valid(t.reading)?hira(t.reading):t.surface_form).join('') : '';
         const proper = tokens.some(t=>t.pos_detail_1==='固有名詞');
         const unknown = tokens.some(t=>t.word_type==='UNKNOWN');
         if (unknown && han(w)) r='';
-        const baseR = lemma===w ? r : dictionaryReading(lemma);
+        let baseR = lemma===w ? r : dictionaryReading(lemma);
         let entry = lookup(lemma,baseR);
+        let potentialCandidate=false;
+        // Recover productive godan potential stems only when the surface lemma
+        // has no lexical entry and the proposed base is itself verified as godan.
+        const eu={'え':'う','け':'く','げ':'ぐ','せ':'す','て':'つ','ね':'ぬ','べ':'ぶ','め':'む','れ':'る'};
+        if(!entry&&first.conjugated_type==='一段'&&lemma.endsWith('る')&&eu[lemma.at(-2)]) {
+          const candidate=lemma.slice(0,-2)+eu[lemma.at(-2)],ct=tokenizer.tokenize(candidate);
+          if(ct.length===1&&ct[0].pos==='動詞'&&(ct[0].conjugated_type||'').startsWith('五段')) {
+            const cr=hira(ct[0].reading),found=lookup(candidate,cr);
+            if(found){lemma=candidate;baseR=cr;entry=found;potentialCandidate=true}
+          }
+        }
         // A suru noun keeps its dictionary meaning even when the compound is absent.
         if (!entry && lemma.endsWith('する') && first.pos==='名詞') entry=lookup(first.surface_form,hira(first.reading));
         const notes=[], ids=new Set();
         const addNote = (note,id) => {if(!notes.includes(note))notes.push(note);if(id)ids.add(id)};
+        if(potentialCandidate)addNote('Potential form (possible source verb; context can affect meaning)','eru-rareru-potential');
+        if(compound)addNote(entry?'Compound verb':'Possible compound verb; combined lexical meaning unavailable');
+        if(first.pos==='助詞'&&valid(first.pronunciation)&&hira(first.pronunciation)!==r)addNote('Particle pronunciation: '+hira(first.pronunciation));
         const bases=tokens.slice(1).map(lemmaOf);
         const causative=bases.some(x=>['せる','させる','せられる','させられる'].includes(x));
         const passive=bases.some(x=>['れる','られる','せられる','させられる'].includes(x));
