@@ -1,0 +1,9 @@
+# Data and analysis sources
+
+- [Kuromoji.js 0.1.2](https://github.com/takuyaa/kuromoji.js): Apache-2.0; morphological analysis with bundled IPADIC. [IPADIC notice](https://github.com/takuyaa/kuromoji.js/blob/master/NOTICE.md). The pinned browser script and dictionary are loaded from jsDelivr and explicitly cached for offline use. Initial preparation requires a connection and enough browser storage.
+- [OpenJLPT](https://github.com/evanclan/OpenJLPT): [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Community classifications are not official JLPT examination lists. `openjlpt-vocab.js` is the compact vocabulary snapshot already present in this repository (7,811 entries); it is now loaded and used. `openjlpt-grammar.js` is derived from OpenJLPT commit `0d1d3410bec90bd4098a7c72de820543cb4f707c`, all 526 N5–N1 grammar entries, with examples/romaji/tags omitted. The derived data remains CC BY-SA 4.0. [Upstream license](https://github.com/evanclan/OpenJLPT/blob/0d1d3410bec90bd4098a7c72de820543cb4f707c/LICENSE) and [source notices](https://github.com/evanclan/OpenJLPT/blob/0d1d3410bec90bd4098a7c72de820543cb4f707c/NOTICE.md).
+- The starter dictionary (`dictionary.js`) is supplemental project data. A starter gloss does not imply an OpenJLPT classification.
+
+Kuromoji is a statistical morphological analyzer, not a semantic parser. Potential/passive/honorific, progressive/resulting-state, homographs, proper names, and fantasy readings can require context or author-provided ruby. The helper shows ambiguity rather than claiming certainty. Unknown kanji readings are left blank. Meanings cover the bundled vocabulary, not all of JMdict. Literal grammar matches are possible constructions, not a claim that every match has the same interpretation.
+
+Text and familiarity stay on the device. Loading static tokenizer/data resources contacts the CDN but does not transmit chapter text. Online dictionary lookup is a separate explicit action.

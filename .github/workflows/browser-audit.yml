@@ -2,9 +2,8 @@ name: Browser audit
 on: [push, workflow_dispatch]
 permissions:
   contents: read
-  actions: write
 concurrency:
-  group: browser-audit
+  group: browser-audit-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   morphology:
@@ -22,10 +21,6 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Cancel the unbounded initial audit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel 46142473818 || true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -36,4 +31,20 @@ jobs:
         if: always()
         with:
           name: baseline-evidence
+          path: evidence/
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-evidence
           path: evidence/

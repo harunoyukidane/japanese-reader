@@ -96,7 +96,7 @@
           if(bases.includes('られる'))ids.add('eru-rareru-potential');
         }
         if(bases.includes('ない') || bases.includes('ぬ'))addNote('Negative');
-        if(bases.includes('た'))addNote('Past / completed');
+        if(tokens.slice(1).some(t=>t.conjugated_type==='特殊・タ'))addNote('Past / completed');
         if(bases.includes('ます'))addNote('Polite');
         if(bases.includes('たい'))addNote('Desire: want to do');
         if(tokens.some(t=>['て','で'].includes(t.surface_form)&&t.pos==='助詞')) {

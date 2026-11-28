@@ -10,13 +10,16 @@ const inputs = ['初めて','始めて','作った','お湯を作った','食べ
   for(const viewport of [{width:1280,height:900},{width:412,height:915}]) {
     const context=await browser.newContext({viewport});
     const page=await context.newPage();
+    page.setDefaultTimeout(10000);
     const errors=[],failed=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('requestfailed',r=>failed.push([r.url(),r.failure()]));
     await page.goto('https://harunoyukidane.github.io/japanese-reader/',{waitUntil:'networkidle'});
-    await page.waitForFunction(()=>typeof tokenizerStatus!=='undefined'&&!tokenizerStatus.startsWith('Loading'),{},{timeout:120000});
-    console.log('LIVE-STATUS',JSON.stringify(await page.evaluate(()=>({tokenizerStatus,jlptStatus,vocab:jlptWords.size,grammar:jlptGrammar.size,bundled:!!window.OPENJLPT_VOCAB}))));
+    await page.waitForFunction(()=>typeof tokenizerStatus!=='undefined'&&!tokenizerStatus.startsWith('Loading'),{},{timeout:20000}).catch(e=>console.log('LIVE-TOKENIZER-TIMEOUT',e.message));
+    console.log('LIVE-STATUS',JSON.stringify(await page.evaluate(()=>({url:location.href,title:document.title,tokenizerStatus:typeof tokenizerStatus==='undefined'?'undefined':tokenizerStatus,jlptStatus:typeof jlptStatus==='undefined'?'undefined':jlptStatus,vocab:typeof jlptWords==='undefined'?-1:jlptWords.size,grammar:typeof jlptGrammar==='undefined'?-1:jlptGrammar.size,bundled:!!window.OPENJLPT_VOCAB,html:document.body.innerText.slice(0,250)}))));
+    console.log('BROWSER-INITIAL-ERRORS',JSON.stringify({errors,failed}));
     for(const input of inputs) {
+      try {
       await page.locator('#source').fill(input);
       await page.locator('#openText').click();
       console.log('LIVE-PARSE',viewport.width,input,JSON.stringify(await page.locator('#reading').evaluate(el=>el._parts)));
@@ -24,6 +27,7 @@ const inputs = ['初めて','始めて','作った','お湯を作った','食べ
       console.log('POPUP',viewport.width,input,await page.locator('#panel').innerText());
       await page.locator('#dismiss').click();
       await page.locator('#tabPaste').click();
+      }catch(e){console.log('LIVE-CASE-FAIL',input,e.message);await page.locator('#tabPaste').click().catch(()=>{})}
     }
     await page.screenshot({path:`evidence/baseline-${viewport.width}.png`,fullPage:true});
     console.log('BROWSER-ERRORS',JSON.stringify({viewport,errors,failed}));
