@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v24';
+const RELEASE = 'reader-v25';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
@@ -15,7 +15,7 @@ let prefs={level:'N5',katakana:true,furigana:'adaptive',...readJSON('jp-reader-p
 let vocab=readJSON('jp-vocab-v2',{});
 if(!vocab || typeof vocab!=='object'||Array.isArray(vocab))vocab={};
 let tokenizerStatus='Loading Japanese tokenizer…';
-const jlptStatus=`OpenJLPT: ${(window.OPENJLPT_VOCAB||[]).length} vocabulary entries · ${(window.OPENJLPT_GRAMMAR||[]).length} grammar entries · CC BY-SA 4.0`;
+const jlptStatus=`JMdict: ${(window.JMDICT_WORDS||[]).length} entries · Fantasy/SF: ${(window.GENRE_WORDS||[]).length} entries · OpenJLPT: ${(window.OPENJLPT_VOCAB||[]).length} vocabulary entries · ${(window.OPENJLPT_GRAMMAR||[]).length} grammar entries · CC BY-SA 4.0`;
 $('dataStatus').textContent=jlptStatus;
 const RANK={none:0,N5:1,N4:2,N3:3,N2:4,N1:5};
 function persist(){saveJSON('jp-vocab-v2',vocab)}
@@ -152,7 +152,7 @@ async function loadTokenizer(){
      const timeout=setTimeout(()=>reject(Error('Dictionary loading timed out')),90000);
      window.kuromoji.builder({dicPath:new URL('./kuromoji-dict/',location.href).pathname}).build((e,t)=>{clearTimeout(timeout);e?reject(e):resolve(t)});
    });
-   engine=window.JapaneseMorphology.create(tokenizer,window.JP_WORDS,window.OPENJLPT_VOCAB,window.OPENJLPT_GRAMMAR);
+   engine=window.JapaneseMorphology.create(tokenizer,window.JP_WORDS,window.OPENJLPT_VOCAB,window.OPENJLPT_GRAMMAR,window.JMDICT_WORDS||[],window.GENRE_WORDS||[]);
    tokenizerStatus='Japanese morphological tokenizer ready';if(current)render();
  }catch(e){tokenizerFailed=true;tokenizerStatus='Tokenizer unavailable: '+e.message+'. Text remains readable; analysis is unverified.'}
  $('tokenizerStatus').textContent=tokenizerStatus;$('retryTokenizer').disabled=false;updateRetry();
