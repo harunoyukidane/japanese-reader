@@ -1,5 +1,9 @@
 name: Build JMdict dictionary
 on:
+  push:
+    paths:
+      - 'scripts/build_jmdict.py'
+      - '.github/workflows/build-jmdict.yml'
   workflow_dispatch:
   schedule:
     - cron: '0 3 1 * *'
