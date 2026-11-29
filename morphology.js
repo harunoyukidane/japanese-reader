@@ -10,7 +10,7 @@
     (t.pos === '動詞' && ['接尾', '非自立'].includes(t.pos_detail_1)) ||
     (t.pos === '形容詞' && t.pos_detail_1 === '非自立');
 
-  function create(tokenizer, localWords = [], openWords = [], grammar = []) {
+  function create(tokenizer, localWords = [], openWords = [], grammar = [], jmdict = [], genreWords = []) {
     const lexicon = new Map(), lemmaReadings = new Map();
     function add(w, r, m, level, source) {
       if (!w || !r) return;
@@ -18,7 +18,9 @@
       rows.push({ w, r: hira(r), m, level, source });
       lexicon.set(w, rows);
     }
+    jmdict.forEach(([w,r,m]) => add(w,r,m,null,'JMdict'));
     localWords.forEach(([w,r,m]) => add(w,r,m,null,'Starter dictionary'));
+    genreWords.forEach(([w,r,m]) => add(w,r,m,null,'Fantasy / SF glossary'));
     openWords.forEach(([w,r,m,level]) => add(w,r,m,level,'OpenJLPT'));
     function lookup(w, reading) {
       const rows = lexicon.get(w) || [];
@@ -26,7 +28,8 @@
       const matches = reading ? rows.filter(x => x.r === reading) : [];
       if (matches.length) {
         const graded = matches.find(x => x.source === 'OpenJLPT');
-        return { ...(graded || matches[0]), m: [...new Set(matches.map(x => x.m).filter(Boolean))].join('; ') };
+        const preferred = matches.find(x => x.source === 'Fantasy / SF glossary') || matches.find(x => x.source === 'Starter dictionary') || matches.find(x => x.source === 'JMdict') || graded;
+        return { ...preferred, level:graded?.level||null, m:preferred.m };
       }
       return null;
     }
@@ -134,7 +137,7 @@
         if(first.pos==='動詞' && lemma!==w && !notes.length)addNote('Inflected / connective form');
         if(first.pos_detail_1==='形容動詞語幹' && bases.includes('だ'))addNote('Na-adjective + copula');
         groups.push({w,r,lemma,lemmaReading:baseR,m:entry?.m || 'Meaning not available in the offline dictionary.',
-          level:entry?.level || 'Unclassified',source:entry?.level?'OpenJLPT':'Not classified by OpenJLPT',
+          level:entry?.level || 'Unclassified',source:entry?.source ? entry.source+(entry.level?' · OpenJLPT level':' · JLPT unclassified') : 'Not classified by OpenJLPT',
           unknown,proper,katakana:/^[ァ-ヺー・]+$/.test(w),notes,
           grammar:[...ids].map(id=>grammarById.get(id)).filter(Boolean),
           morphology:tokens.map(t=>({surface:t.surface_form,lemma:lemmaOf(t),reading:valid(t.reading)?hira(t.reading):'',pos:t.pos,detail:t.pos_detail_1,type:t.conjugated_type,form:t.conjugated_form})),start,end:start+w.length});
