@@ -1,6 +1,6 @@
 'use strict';
-const CACHE='jp-reader-shell-v25';
-const SHELL=['./','./index.html','./app.js?v=25','./morphology.js?v=25','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=25','./jmdict-data.js?v=25','./manifest.webmanifest','./THIRD_PARTY.md'];
+const CACHE='jp-reader-shell-v26';
+const SHELL=['./','./index.html','./app.js?v=26','./morphology.js?v=25','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=25','./jmdict-data.js?v=25','./manifest.webmanifest','./THIRD_PARTY.md'];
 const CDN='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const MORPH=[CDN+'build/kuromoji.js',...['base','cc','check','tid','tid_map','tid_pos','unk','unk_char','unk_compat','unk_invoke','unk_map','unk_pos'].map(f=>CDN+'dict/'+f+'.dat.gz')];
 self.addEventListener('install',event=>event.waitUntil((async()=>{

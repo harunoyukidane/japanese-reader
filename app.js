@@ -1,12 +1,19 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v25';
+const RELEASE = 'reader-v26';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
 const saveJSON = (key,value) => {try{localStorage.setItem(key,JSON.stringify(value))}catch{$('storageStatus').textContent='Changes are in memory. Export a backup to keep them.'}};
 let db, current=null, selected=null, engine=null;
+let docs=[], view, scrollTimer, clampedScroll;
+const progressKey='jp-reader-progress';
+let progress=readJSON(progressKey,{});
+if(!progress || typeof progress!=='object' || Array.isArray(progress))progress={};
+let positions=new Map(Object.entries(progress.positions||{}));
+let needsSetup=readJSON('jp-reader-prefs',null)===null;
+history.scrollRestoration='manual';
 const HIDE_AFTER=5;
 let observedOccurrences=new Set(), exposureObserver;
 let tokenizerFailed=false, offlineFailed=false;
@@ -42,17 +49,57 @@ function store(mode,val){return new Promise((resolve,reject)=>{
  tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage transaction aborted'));
 })}
 function remove(id){return new Promise((resolve,reject)=>{
- const tx=db.transaction('texts','readwrite');tx.objectStore('texts').delete(id);
- tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+ const tx=db.transaction('texts','readwrite');const texts=tx.objectStore('texts');
+ if(id===undefined)texts.clear();else texts.delete(id);
+ tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage transaction aborted'));
 })}
-function tab(which){
+function showView(which){
+ view=which;
  if(which!=='reader')exposureObserver?.disconnect();
- for(const name of ['paste','library','reader'])$(name+'View').style.display=which===name?'block':'none';
- $('tabPaste').classList.toggle('active',which==='paste');$('tabCache').classList.toggle('active',which==='library');closePopup();
+ $('pasteView').hidden=which!=='paste';
+ $('readerView').hidden=which!=='reader';
+ $('back').hidden=!current;
+ closePopup();
 }
-async function library(){
- tab('library');const docs=await store('readonly','all');docs.sort((a,b)=>(b.updated||0)-(a.updated||0));
- $('library').innerHTML=docs.length?docs.map(d=>'<div class="entry"><strong>'+esc(d.title)+'</strong><div class="muted">'+d.text.length+' characters</div><button data-open="'+esc(d.id)+'">Read</button><button data-delete="'+esc(d.id)+'">Delete</button></div>').join(''):'<p class="muted">No cached text yet.</p>';
+function readingPosition(){
+ return clampedScroll?.actual===window.scrollY?clampedScroll.requested:window.scrollY;
+}
+function saveProgress(){
+ clearTimeout(scrollTimer);
+ if(current&&view==='reader')positions.set(current.id,readingPosition());
+ saveJSON(progressKey,{id:current?.id,positions:Object.fromEntries(positions)});
+}
+function renderAt(position){
+ render();
+ window.scrollTo(0,position);
+ clampedScroll=window.scrollY<position?{actual:window.scrollY,requested:position}:null;
+}
+function showPaste(focus=false){
+ if(current&&view==='reader')saveProgress();
+ showView('paste');
+ window.scrollTo(0,0);
+ if(focus)$('pasteHeading').focus({preventScroll:true});
+}
+async function refreshLibrary(){
+ docs=await store('readonly','all');
+ docs.sort((a,b)=>(b.updated||0)-(a.updated||0));
+}
+function renderLibrary(){
+ $('library').innerHTML=docs.length?docs.map(d=>
+   '<div class="entry"><button data-open="'+esc(d.id)+'"'+(d.id===current?.id?' aria-current="true"':'')+'>'+
+   esc(d.title)+'<span class="muted">'+d.text.length+' characters</span></button>'+
+   '<button data-delete="'+esc(d.id)+'" aria-label="Delete '+esc(d.title)+'">Delete</button></div>'
+ ).join(''):'<p class="muted">No cached text yet.</p>';
+ $('clearAll').disabled=!docs.length;
+}
+function openDialog(id){
+ closePopup();
+ $(id).showModal();
+}
+function showLibrary(){
+ renderLibrary();
+ openDialog('libraryView');
+ $('tabCache').setAttribute('aria-expanded','true');
 }
 function parse(text){
  // Without morphology, preserve text and offer manual lookup without guessed
@@ -112,7 +159,25 @@ function render(){
  }).join('');
  $('reading')._parts=parts;$('showFuri').value=prefs.furigana;closePopup();observeReading();
 }
-async function openDoc(id){current=await store('readonly',id);if(!current)return;observedOccurrences=new Set();tab('reader');render();window.scrollTo(0,0)}
+function openDoc(doc,focus=false){
+ if(current&&view==='reader')saveProgress();
+ if(current?.id!==doc.id)observedOccurrences=new Set();
+ current=doc;
+ showView('reader');
+ const saved=positions.get(doc.id);
+ renderAt(Number.isFinite(saved)&&saved>0?saved:0);
+ saveProgress();
+ if(focus)$('readerTitle').focus({preventScroll:true});
+}
+function refreshReader(){
+ if(current&&view==='reader')renderAt(readingPosition());
+}
+window.addEventListener('scroll',()=>{
+ if(!current||view!=='reader')return;
+ clearTimeout(scrollTimer);
+ scrollTimer=setTimeout(saveProgress,150);
+},{passive:true});
+window.addEventListener('pagehide',()=>{if(current&&view==='reader')saveProgress()});
 let lastToken;
 function closePopup(){ $('panel').style.display='none';$('popupBackdrop').style.display='none' }
 function showWord(p,countTap=true){
@@ -153,7 +218,7 @@ async function loadTokenizer(){
      window.kuromoji.builder({dicPath:new URL('./kuromoji-dict/',location.href).pathname}).build((e,t)=>{clearTimeout(timeout);e?reject(e):resolve(t)});
    });
    engine=window.JapaneseMorphology.create(tokenizer,window.JP_WORDS,window.OPENJLPT_VOCAB,window.OPENJLPT_GRAMMAR,window.JMDICT_WORDS||[],window.GENRE_WORDS||[]);
-   tokenizerStatus='Japanese morphological tokenizer ready';if(current)render();
+   tokenizerStatus='Japanese morphological tokenizer ready';refreshReader();
  }catch(e){tokenizerFailed=true;tokenizerStatus='Tokenizer unavailable: '+e.message+'. Text remains readable; analysis is unverified.'}
  $('tokenizerStatus').textContent=tokenizerStatus;$('retryTokenizer').disabled=false;updateRetry();
 }
@@ -192,17 +257,59 @@ $('reading').addEventListener('click',e=>{const node=e.target.closest('[data-ind
 $('reading').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const node=e.target.closest('[data-index]');if(node){e.preventDefault();node.click()}}});
 // Keep focus within the helper while it is open.
 $('panel').addEventListener('keydown',e=>{if(e.key!=='Tab')return;const els=[...$('panel').querySelectorAll('button,input,summary')];const first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){closePopup();lastToken?.focus()}});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&$('panel').style.display==='block'){closePopup();lastToken?.focus()}
+});
 $('openText').onclick=async()=>{
- try{const text=$('source').value;if(!text.trim())return alert('Paste Japanese text first.');
- const doc={id:crypto.randomUUID(),title:$('title').value.trim()||'Untitled text',text,updated:Date.now()};
- await store('readwrite',doc);await openDoc(doc.id)}catch(e){alert('Could not cache text: '+e.message)}
+ const text=$('source').value;
+ if(!text.trim())return alert('Paste Japanese text first.');
+ $('openText').disabled=true;
+ try{
+   const doc={id:crypto.randomUUID(),title:$('title').value.trim()||'Untitled text',text,updated:Date.now()};
+   await store('readwrite',doc);
+   docs.unshift(doc);
+   $('title').value='';$('source').value='';
+   $('libraryView').close();
+   openDoc(doc,true);
+ }catch(e){alert('Could not cache text: '+e.message)}
+ finally{$('openText').disabled=false}
 };
-$('tabPaste').onclick=()=>tab('paste');$('tabCache').onclick=library;$('back').onclick=library;
-$('showFuri').onchange=e=>{prefs.furigana=e.target.value;savePrefs();render()};
-$('editText').onclick=()=>{$('title').value=current.title;$('source').value=current.text;tab('paste')};
-$('library').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.open)await openDoc(b.dataset.open);if(b.dataset.delete&&confirm('Delete this cached text?')){await remove(b.dataset.delete);await library()}};
-$('clearAll').onclick=async()=>{if(confirm('Delete all cached texts?')){for(const d of await store('readonly','all'))await remove(d.id);await library()}};
+$('tabPaste').onclick=()=>showPaste(true);
+$('tabCache').onclick=showLibrary;
+$('closeLibrary').onclick=()=>$('libraryView').close();
+$('libraryView').addEventListener('close',()=>$('tabCache').setAttribute('aria-expanded','false'));
+$('libraryView').onclick=e=>{
+ if(e.target!==$('libraryView'))return;
+ const bounds=$('libraryView').getBoundingClientRect();
+ if(e.clientX>bounds.right)$('libraryView').close();
+};
+$('back').onclick=()=>openDoc(current,true);
+$('editText').onclick=()=>{$('title').value=current.title;$('source').value=current.text;showPaste(true)};
+async function deleteTexts(id){
+ try{
+   await remove(id);
+   docs=id===undefined?[]:docs.filter(doc=>doc.id!==id);
+   if(id===undefined)positions.clear();else positions.delete(id);
+   if(current&&(id===undefined||current.id===id)){
+     current=null;
+     if(docs.length)openDoc(docs[0]);
+     else showPaste();
+   }
+   saveProgress();
+   renderLibrary();
+   $('closeLibrary').focus();
+ }catch(e){alert('Could not delete cached text: '+e.message)}
+}
+$('library').onclick=e=>{
+ const button=e.target.closest('button');
+ if(!button)return;
+ if(button.hasAttribute('data-open')){
+   const doc=docs.find(d=>d.id===button.dataset.open);
+   if(doc){$('libraryView').close();openDoc(doc,true)}
+ }
+ if(button.hasAttribute('data-delete')&&confirm('Delete this cached text?'))deleteTexts(button.dataset.delete);
+};
+$('clearAll').onclick=()=>{if(confirm('Delete all cached texts?'))deleteTexts()};
 function validateBackup(data){
  if(!data||![1,2].includes(data.version)||!Array.isArray(data.docs))throw Error('Invalid backup format');
  if(!data.docs.every(d=>d&&typeof d.id==='string'&&typeof d.text==='string'&&typeof d.title==='string'))throw Error('Invalid chapter in backup');
@@ -219,14 +326,46 @@ $('importBackup').onclick=()=>$('backupFile').click();
 $('backupFile').onchange=async e=>{
  try{const file=e.target.files[0];if(!file)return;const data=validateBackup(JSON.parse(await file.text()));
  // A single chapter transaction makes invalid/quota-failed imports atomic.
- await new Promise((resolve,reject)=>{const tx=db.transaction('texts','readwrite');for(const d of data.docs)tx.objectStore('texts').put(d);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Import aborted'))});
- vocab={...vocab,...data.vocab};persist();if(data.prefs){prefs={...prefs,...data.prefs};savePrefs();syncPreferences()}if(current)render();alert('Backup imported.');
+ await new Promise((resolve,reject)=>{const tx=db.transaction('texts','readwrite');for(const d of data.docs)tx.objectStore('texts').put(d);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage transaction aborted'));tx.onabort=()=>reject(tx.error||Error('Import aborted'))});
+ vocab={...vocab,...data.vocab};persist();
+ if(data.prefs){
+   prefs={...prefs,...data.prefs};savePrefs();syncPreferences();
+   if(needsSetup)$('preferences').close();
+   needsSetup=false;
+ }
+ await refreshLibrary();
+ if(current)current=docs.find(doc=>doc.id===current.id)||current;
+ refreshReader();
+ renderLibrary();
+ alert('Backup imported.');
  }catch(e){alert('Import failed: '+e.message)}finally{e.target.value=''}
 };
 function syncPreferences(){$('jlptLevel').value=prefs.level;$('katakanaHelper').checked=prefs.katakana;$('showFuri').value=prefs.furigana}
 syncPreferences();
-$('jlptLevel').onchange=e=>{prefs.level=e.target.value;savePrefs();render()};
-$('katakanaHelper').onchange=e=>{prefs.katakana=e.target.checked;savePrefs();render()};
+function changePreference(key,value){
+ prefs[key]=value;
+ if(!needsSetup)savePrefs();
+ if(key==='katakana')refreshReader();else refreshFurigana();
+}
+$('jlptLevel').onchange=e=>changePreference('level',e.target.value);
+$('katakanaHelper').onchange=e=>changePreference('katakana',e.target.checked);
+$('showFuri').onchange=e=>changePreference('furigana',e.target.value);
+$('openSettings').onclick=()=>openDialog('preferences');
+$('closeSettings').onclick=()=>{
+ savePrefs();needsSetup=false;
+ $('preferences').close();
+};
+$('preferences').addEventListener('cancel',e=>{if(needsSetup)e.preventDefault()});
 $('retryTokenizer').onclick=()=>{resetWorkerReady();cacheOffline();loadTokenizer()};
-initDB().then(()=>{tab('paste');$('openText').disabled=false}).catch(e=>{$('storageStatus').textContent='Chapter storage unavailable: '+e.message});
+if(needsSetup)openDialog('preferences');
+initDB().then(async()=>{
+ await refreshLibrary();
+ const doc=docs.find(d=>d.id===progress.id)||docs[0];
+ if(doc)openDoc(doc);else showPaste();
+ $('tabCache').disabled=false;
+ $('openText').disabled=false;
+}).catch(e=>{
+ $('storageStatus').textContent='Chapter storage unavailable: '+e.message;
+ showPaste();
+}).finally(()=>{$('tabPaste').disabled=false});
 loadTokenizer();cacheOffline();

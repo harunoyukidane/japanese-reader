@@ -3,6 +3,10 @@
 Paste Japanese text, cache chapters, inspect morphology and possible grammar,
 and keep adaptive furigana progress on the device.
 
+The reader reopens your last chapter at its saved scroll position. Use **+** to
+paste new text, **☰** to browse saved chapters, and **⋮** to change the
+reading preferences you chose on first use.
+
 Kuromoji 0.1.2/IPADIC supplies token surfaces, dictionary forms, grammatical
 categories, and readings. `morphology.js` groups predicate/auxiliary chains;
 it does not generate a table of inflected vocabulary exceptions. The bundled
@@ -11,8 +15,9 @@ Classifications are community data, not official JLPT lists.
 
 ## Offline use
 
-Open the site online and wait for both **Japanese morphological tokenizer
-ready** and **Offline resources ready**. The service worker caches the shell,
+Open the site online and check **Offline status and data sources** under **⋮**
+for **Japanese morphological tokenizer ready** and **Offline resources ready**.
+The service worker caches the shell,
 bundled JLPT data, pinned Kuromoji script and all twelve dictionary files.
 Kuromoji's dictionary path is a same-origin worker route; this avoids its
 filesystem path-joining bug with absolute CDN URLs. Offline support requires
