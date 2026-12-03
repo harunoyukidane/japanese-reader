@@ -9,7 +9,7 @@ const cases=[
  ['死んだ','死ぬ','しんだ','die'],['書かせられた','書く','かかせられた','write'],['泳いでいた','泳ぐ','およいでいた','swim']
 ];
 const report={target:process.env.BASE_URL||'local',commit:process.env.GITHUB_SHA,results:[]};
-let browser,server;
+let browser,server,nextPageVersion,nextWorkerVersion;
 function pass(name,detail){report.results.push({name,status:'PASS',detail});console.log('PASS',name,detail?JSON.stringify(detail):'')}
 async function read(page,text,title='Browser regression'){
  await page.locator('#tabPaste').click();await page.locator('#title').fill(title);await page.locator('#source').fill(text);await page.locator('#openText').click();await page.locator('#reading .token').first().waitFor();
@@ -41,13 +41,24 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
     res.setHeader('Content-Type','application/javascript');return res.end("self.addEventListener('install',e=>e.waitUntil(caches.open('jp-reader-shell-v22').then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>e.respondWith(fetch(e.request)));");
    }
    if(!file.startsWith(process.cwd()+path.sep)){res.writeHead(403);return res.end()}
-   fs.readFile(file,(e,body)=>{if(e){res.writeHead(404);res.end('Not found');return}res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.html')?'text/html':'application/octet-stream');res.end(body)});
+   fs.readFile(file,(e,body)=>{
+    if(e){res.writeHead(404);res.end('Not found');return}
+    res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.html')?'text/html':'application/octet-stream');
+    if(nextPageVersion&&pathname==='/app.js'){
+     body=body.toString().replace(/const RELEASE = 'reader-v\d+';/,"const RELEASE = 'reader-v"+nextPageVersion+"';");
+    }else if(nextPageVersion&&pathname==='/index.html'){
+     body=body.toString().replace(/Build reader-v\d+/,'Build reader-v'+nextPageVersion).replace(/app\.js\?v=\d+/g,'app.js?v='+nextPageVersion);
+    }else if(nextWorkerVersion&&pathname==='/sw.js'){
+     body=body.toString().replace(/const VERSION=\d+;/,'const VERSION='+nextWorkerVersion+';');
+    }
+    res.end(body);
+   });
   });await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));url='http://127.0.0.1:'+server.address().port+'/japanese-reader/';
  }
  browser=await chromium.launch();
  if(server){
   const oldContext=await browser.newContext(),oldPage=await oldContext.newPage();
-  await oldPage.route('**/app.js?v=26',r=>r.fulfill({contentType:'application/javascript',body:''}));
+  await oldPage.route('**/app.js?v=28',r=>r.fulfill({contentType:'application/javascript',body:''}));
   await oldPage.goto(url,{waitUntil:'load'});
   await oldPage.evaluate(async()=>{
    await navigator.serviceWorker.register('./legacy-worker.js');await navigator.serviceWorker.ready;
@@ -56,7 +67,7 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
    localStorage.setItem('jp-vocab-v2',JSON.stringify({'初めて|はじめて':{familiarity:'Known'}}));
    await new Promise((resolve,reject)=>{const r=indexedDB.open('jp-reader-v2',1);r.onupgradeneeded=()=>r.result.createObjectStore('texts',{keyPath:'id'});r.onsuccess=()=>{const db=r.result,tx=db.transaction('texts','readwrite');tx.objectStore('texts').put({id:'pre-upgrade',title:'Old cached chapter',text:'初めてお湯を作った。',updated:1});tx.oncomplete=()=>{db.close();resolve()};tx.onerror=reject};r.onerror=reject});
   });
-  await oldPage.unroute('**/app.js?v=26');await ready(oldPage,url);await finishSetup(oldPage);
+  await oldPage.unroute('**/app.js?v=28');await ready(oldPage,url);await finishSetup(oldPage);
   await oldPage.getByRole('heading',{name:'Old cached chapter'}).waitFor();
   const oldParts=await oldPage.locator('#reading').evaluate(el=>el._parts);const oldText=await popup(oldPage,oldParts,'初めて');assert.ok(!oldText.includes('Personal familiarity'));assert.equal(await oldPage.evaluate(()=>vocab['初めて|はじめて'].familiarity),'Known');
   const keys=await oldPage.evaluate(()=>caches.keys());assert.ok(keys.includes('unrelated-reader'));assert.ok(!keys.includes('jp-reader-shell-v22'));
@@ -67,7 +78,7 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   const errors=[],network=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(/kuromoji|dat.gz/.test(r.url()))network.push({url:r.url(),status:r.status(),serviceWorker:r.fromServiceWorker()})});
   page.on('dialog',d=>d.accept());
   await ready(page,url);
-  assert.equal(await page.evaluate(()=>RELEASE),'reader-v26');
+  assert.equal(await page.evaluate(()=>RELEASE),'reader-v28');
   await finishSetup(page);
   await page.locator('#pasteView').waitFor();
   const counts=await page.evaluate(()=>engine.counts);assert.equal(counts.vocabulary,7811);assert.equal(counts.grammar,526);
@@ -187,6 +198,49 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
  await fallback.waitForFunction(()=>document.querySelector('#tokenizerStatus').textContent.startsWith('Tokenizer unavailable'),null,{timeout:20000});
  await finishSetup(fallback);
  const fallbackParts=await read(fallback,'蒼焔竜は食べられなかった。');assert.ok(fallbackParts.every(p=>p.raw!==undefined||(!p.r&&p.level==='Unclassified')));pass('Tokenizer download failure: readable text, no invented readings or classifications');assert.equal(await fallback.locator('#retryTokenizer').isVisible(),true);await fallback.unroute('**/build/kuromoji.js');await fallback.locator('#retryTokenizer').click();await fallback.waitForFunction(()=>engine!==null&&document.querySelector('#offlineStatus').textContent.startsWith('Offline resources ready'),null,{timeout:120000});assert.equal(await fallback.locator('#retryTokenizer').isVisible(),false);pass('Retry is available only on failure and actually restores analysis');await fallbackContext.close();
+ if(server){
+  const updateContext=await browser.newContext(),page=await updateContext.newPage();
+  await ready(page,url);await finishSetup(page);
+  await read(page,'ひらがな。\n'.repeat(100),'Chapter during update');
+  await page.evaluate(()=>window.scrollTo(0,1200));
+  await page.locator('#tabPaste').click();
+  await page.locator('#title').fill('Unfinished chapter');
+  await page.locator('#source').fill('まだ書いています。');
+  const originalRelease=await page.evaluate(()=>RELEASE);
+  nextPageVersion=Number(originalRelease.slice('reader-v'.length))+1;
+  const nextRelease='reader-v'+nextPageVersion;
+
+  // Online navigation serves fresh HTML even while the installed worker is old.
+  const fresh=await updateContext.newPage();
+  await ready(fresh,url);
+  assert.equal(await fresh.evaluate(()=>RELEASE),nextRelease);
+  assert.ok((await fresh.evaluate(()=>caches.keys())).includes('jp-reader-shell-v'+(nextPageVersion-1)));
+  pass('Online navigation serves a new release on the first load with the previous worker active');
+
+  await page.evaluate(()=>{
+   window.workerChanged=false;
+   navigator.serviceWorker.addEventListener('controllerchange',()=>{window.workerChanged=true},{once:true});
+  });
+  nextWorkerVersion=nextPageVersion;
+  await page.bringToFront();
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(()=>window.workerChanged);
+  assert.equal(await page.evaluate(()=>RELEASE),originalRelease);
+  assert.equal(await page.locator('#source').inputValue(),'まだ書いています。');
+  await page.locator('#source').blur();
+  await page.waitForFunction(version=>typeof RELEASE!=='undefined'&&RELEASE===version,nextRelease);
+  await page.locator('#pasteView').waitFor();
+  assert.equal(await page.locator('#title').inputValue(),'Unfinished chapter');
+  assert.equal(await page.locator('#source').inputValue(),'まだ書いています。');
+  await page.locator('#back').click();
+  assert.equal(await page.evaluate(()=>window.scrollY),1200);
+  await updateContext.setOffline(true);
+  await ready(page,url);
+  assert.equal(await page.evaluate(()=>RELEASE),nextRelease);
+  await page.getByRole('heading',{name:'Chapter during update'}).waitFor();
+  pass('Open tab updates automatically after editing and keeps its draft, reading position, and offline assets');
+  await updateContext.close();
+ }
  report.status='PASS';
 })().catch(error=>{report.status='FAIL';report.error=error.stack;console.error('BROWSER-FAIL',error);process.exitCode=1}).finally(async()=>{
  if(browser)await browser.close();if(server)await new Promise(resolve=>server.close(resolve));

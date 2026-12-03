@@ -1,12 +1,13 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v26';
+const RELEASE = 'reader-v28';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
 const saveJSON = (key,value) => {try{localStorage.setItem(key,JSON.stringify(value))}catch{$('storageStatus').textContent='Changes are in memory. Export a backup to keep them.'}};
 let db, current=null, selected=null, engine=null;
+let pendingWrites=0;
 let docs=[], view, scrollTimer, clampedScroll;
 const progressKey='jp-reader-progress';
 let progress=readJSON(progressKey,{});
@@ -228,11 +229,69 @@ function resetWorkerReady(){
  workerReady.catch(()=>{});
 }
 resetWorkerReady();
+const updateDraftKey='jp-reader-update-draft';
+const updateAttemptKey='jp-reader-update-attempt';
+let updateRegistration, reloadTimer;
+function reloadForRelease(nextRelease){
+ clearTimeout(reloadTimer);
+ const editing=['title','source'].includes(document.activeElement?.id);
+ if(!view||pendingWrites||editing||document.querySelector('dialog[open]')||$('panel').style.display==='block'){
+   reloadTimer=setTimeout(()=>reloadForRelease(nextRelease),1000);
+   return;
+ }
+ try{
+   const attempt=RELEASE+'→'+nextRelease;
+   if(sessionStorage.getItem(updateAttemptKey)===attempt)return;
+   sessionStorage.setItem(updateDraftKey,JSON.stringify({
+     title:$('title').value, text:$('source').value, paste:view==='paste'
+   }));
+   sessionStorage.setItem(updateAttemptKey,attempt);
+ }catch{return}
+ if(current&&view==='reader')saveProgress();
+ location.reload();
+}
+function restoreUpdateDraft(){
+ try{
+   const draft=JSON.parse(sessionStorage.getItem(updateDraftKey));
+   sessionStorage.removeItem(updateDraftKey);
+   if(!draft)return;
+   $('title').value=draft.title;
+   $('source').value=draft.text;
+   if(draft.paste)showPaste();
+ }catch{}
+}
+function checkControllerRelease(){
+ const controller=navigator.serviceWorker.controller;
+ if(!controller)return;
+ const channel=new MessageChannel();
+ const timer=setTimeout(()=>channel.port1.close(),2000);
+ channel.port1.onmessage=({data})=>{
+   clearTimeout(timer);
+   channel.port1.close();
+   if(controller!==navigator.serviceWorker.controller)return;
+   const version=/^reader-v(\d+)$/.exec(data?.release);
+   if(version&&Number(version[1])>Number(RELEASE.slice('reader-v'.length)))reloadForRelease(data.release);
+ };
+ try{controller.postMessage({type:'GET_RELEASE'},[channel.port2])}catch{clearTimeout(timer);channel.port1.close()}
+}
+function watchForUpdates(registration){
+ if(updateRegistration)return;
+ updateRegistration=registration;
+ navigator.serviceWorker.addEventListener('controllerchange',checkControllerRelease);
+ const check=()=>{
+   if(navigator.onLine&&document.visibilityState==='visible')registration.update().catch(()=>{});
+ };
+ window.addEventListener('online',check);
+ document.addEventListener('visibilitychange',check);
+ setInterval(check,5*60*1000);
+ checkControllerRelease();
+}
 async function cacheOffline(){
  offlineFailed=false;updateRetry();
  try{
    if(!('serviceWorker' in navigator))throw Error('Service workers not supported');
    const registration=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
+   watchForUpdates(registration);
    // .ready can resolve to the old v22 worker while the update is installing.
    const incoming=registration.installing||registration.waiting;
    if(incoming&&incoming.state!=='activated')await new Promise((resolve,reject)=>{
@@ -264,6 +323,7 @@ $('openText').onclick=async()=>{
  const text=$('source').value;
  if(!text.trim())return alert('Paste Japanese text first.');
  $('openText').disabled=true;
+ pendingWrites++;
  try{
    const doc={id:crypto.randomUUID(),title:$('title').value.trim()||'Untitled text',text,updated:Date.now()};
    await store('readwrite',doc);
@@ -272,7 +332,7 @@ $('openText').onclick=async()=>{
    $('libraryView').close();
    openDoc(doc,true);
  }catch(e){alert('Could not cache text: '+e.message)}
- finally{$('openText').disabled=false}
+ finally{pendingWrites--;$('openText').disabled=false}
 };
 $('tabPaste').onclick=()=>showPaste(true);
 $('tabCache').onclick=showLibrary;
@@ -286,6 +346,7 @@ $('libraryView').onclick=e=>{
 $('back').onclick=()=>openDoc(current,true);
 $('editText').onclick=()=>{$('title').value=current.title;$('source').value=current.text;showPaste(true)};
 async function deleteTexts(id){
+ pendingWrites++;
  try{
    await remove(id);
    docs=id===undefined?[]:docs.filter(doc=>doc.id!==id);
@@ -298,7 +359,7 @@ async function deleteTexts(id){
    saveProgress();
    renderLibrary();
    $('closeLibrary').focus();
- }catch(e){alert('Could not delete cached text: '+e.message)}
+ }catch(e){alert('Could not delete cached text: '+e.message)}finally{pendingWrites--}
 }
 $('library').onclick=e=>{
  const button=e.target.closest('button');
@@ -324,7 +385,10 @@ $('exportBackup').onclick=async()=>{
 };
 $('importBackup').onclick=()=>$('backupFile').click();
 $('backupFile').onchange=async e=>{
- try{const file=e.target.files[0];if(!file)return;const data=validateBackup(JSON.parse(await file.text()));
+ const file=e.target.files[0];
+ if(!file)return;
+ pendingWrites++;
+ try{const data=validateBackup(JSON.parse(await file.text()));
  // A single chapter transaction makes invalid/quota-failed imports atomic.
  await new Promise((resolve,reject)=>{const tx=db.transaction('texts','readwrite');for(const d of data.docs)tx.objectStore('texts').put(d);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage transaction aborted'));tx.onabort=()=>reject(tx.error||Error('Import aborted'))});
  vocab={...vocab,...data.vocab};persist();
@@ -338,7 +402,7 @@ $('backupFile').onchange=async e=>{
  refreshReader();
  renderLibrary();
  alert('Backup imported.');
- }catch(e){alert('Import failed: '+e.message)}finally{e.target.value=''}
+ }catch(e){alert('Import failed: '+e.message)}finally{pendingWrites--;e.target.value=''}
 };
 function syncPreferences(){$('jlptLevel').value=prefs.level;$('katakanaHelper').checked=prefs.katakana;$('showFuri').value=prefs.furigana}
 syncPreferences();
@@ -362,10 +426,12 @@ initDB().then(async()=>{
  await refreshLibrary();
  const doc=docs.find(d=>d.id===progress.id)||docs[0];
  if(doc)openDoc(doc);else showPaste();
+ restoreUpdateDraft();
  $('tabCache').disabled=false;
  $('openText').disabled=false;
 }).catch(e=>{
  $('storageStatus').textContent='Chapter storage unavailable: '+e.message;
  showPaste();
+ restoreUpdateDraft();
 }).finally(()=>{$('tabPaste').disabled=false});
 loadTokenizer();cacheOffline();

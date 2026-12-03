@@ -17,7 +17,9 @@ Classifications are community data, not official JLPT lists.
 
 Open the site online and check **Offline status and data sources** under **⋮**
 for **Japanese morphological tokenizer ready** and **Offline resources ready**.
-The service worker caches the shell,
+The reader checks for releases while open and switches when you finish editing
+or close the current dialog. Online visits fetch the current page, and offline
+visits use the installed release. The service worker caches the shell,
 bundled JLPT data, pinned Kuromoji script and all twelve dictionary files.
 Kuromoji's dictionary path is a same-origin worker route; this avoids its
 filesystem path-joining bug with absolute CDN URLs. Offline support requires

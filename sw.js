@@ -1,10 +1,21 @@
 'use strict';
-const CACHE='jp-reader-shell-v26';
-const SHELL=['./','./index.html','./app.js?v=26','./morphology.js?v=25','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=25','./jmdict-data.js?v=25','./manifest.webmanifest','./THIRD_PARTY.md'];
+const VERSION=28;
+const CACHE='jp-reader-shell-v'+VERSION;
+const SHELL=['./','./index.html','./app.js?v='+VERSION,'./morphology.js?v=25','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=25','./jmdict-data.js?v=25','./manifest.webmanifest','./THIRD_PARTY.md'];
 const CDN='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const MORPH=[CDN+'build/kuromoji.js',...['base','cc','check','tid','tid_map','tid_pos','unk','unk_char','unk_compat','unk_invoke','unk_map','unk_pos'].map(f=>CDN+'dict/'+f+'.dat.gz')];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
- const cache=await caches.open(CACHE);await cache.addAll(SHELL);await self.skipWaiting();
+ const cache=await caches.open(CACHE);
+ await cache.addAll(SHELL.map(url=>new Request(url,{cache:'reload'})));
+ // The tokenizer assets are pinned and can be reused by the next shell.
+ const oldCacheNames=(await caches.keys()).filter(name=>name.startsWith('jp-reader-shell-')&&name!==CACHE);
+ await Promise.all(MORPH.map(async url=>{
+  for(const name of oldCacheNames){
+   const saved=await caches.match(url,{cacheName:name});
+   if(saved){await cache.put(url,saved);break}
+  }
+ })).catch(()=>{});
+ await self.skipWaiting();
 })()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
  // Never delete unrelated applications' caches on this github.io origin.
@@ -13,6 +24,10 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{
 })()));
 let preparation;
 self.addEventListener('message',event=>{
+ if(event.data?.type==='GET_RELEASE'){
+  event.ports[0]?.postMessage({release:'reader-v'+VERSION});
+  return;
+ }
  if(event.data?.type!=='CACHE_MORPHOLOGY')return;
  event.waitUntil((async()=>{
   try{
@@ -35,6 +50,13 @@ self.addEventListener('fetch',event=>{
  if(!own&&!MORPH.includes(url.href))return;
  event.respondWith((async()=>{
   const cache=await caches.open(CACHE);
+  if(event.request.mode==='navigate'&&own&&(url.pathname===scope.pathname||url.pathname===scope.pathname+'index.html')){
+   try{
+    const response=await fetch(event.request,{cache:'no-store'});
+    if(response.ok)return response;
+   }catch{}
+   return await cache.match('./index.html')||new Response('Resource unavailable offline',{status:503});
+  }
   // Versioned shell and tokenizer assets stay consistent until worker upgrade.
   const key=remote||event.request;
   const saved=await cache.match(key);if(saved)return saved;
