@@ -1,6 +1,6 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),path=require('node:path');
-const {checkOfflineEpub,checkOfflinePdf}=require('./file-import.cjs');
+const {checkOfflineEpub,checkOfflinePdf,checkOfflineOcr}=require('./file-import.cjs');
 const cases=[
  ['初めて','初めて','はじめて','first time'],['始めて','始める','はじめて','begin'],['作った','作る','つくった','make'],
  ['お湯を作った','作る','つくった','make'],['食べられなかった','食べる','たべられなかった','eat'],['読んでいる','読む','よんでいる','read'],
@@ -236,6 +236,8 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   pass(name+': offline EPUB preview, local import, first chapter, and book order after reload');
   await checkOfflinePdf(offline);
   pass(name+': offline PDF preview and selectable Japanese text import, with page numbers preserved after reload');
+  await checkOfflineOcr(offline);
+  pass(name+': offline Japanese OCR for scanned PDFs and phone photos, with editable page previews');
   assert.deepEqual(errors,[]);pass(name+': no uncaught JavaScript errors');await context.close();
  }
  const fallbackContext=await browser.newContext();const fallback=await fallbackContext.newPage();

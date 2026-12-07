@@ -1,0 +1,4 @@
+/heic-to-1.6.7/*.mjs -text -diff
+/tesseract-6.0.1/*.min.js -text -diff
+/tesseract-core-6.1.2/*.wasm.js -text -diff
+/tesseract-core-6.1.2/LICENSE -text -diff

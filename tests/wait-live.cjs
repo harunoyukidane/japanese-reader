@@ -5,7 +5,11 @@ const base='https://harunoyukidane.github.io/japanese-reader/';
 const files=['index.html','app.js','morphology.js','sw.js','openjlpt-grammar.js',
  'jmdict.js','chapter-preparation.js','epub-import.js','vendor/zip-2.25.1.min.js','pdf-import.mjs',
  'vendor/pdfjs-6.5.438/pdf.min.mjs','vendor/pdfjs-6.5.438/pdf.worker.min.mjs',
- 'vendor/pdfjs-6.5.438/text-assets.zip','jmdict/manifest.json'];
+ 'vendor/pdfjs-6.5.438/text-assets.zip','vendor/pdfjs-6.5.438/render-assets.zip',
+ 'ocr-import.mjs','vendor/tesseract-6.0.1/tesseract.min.js','vendor/tesseract-6.0.1/worker.min.js',
+ 'vendor/tesseract-core-6.1.2/tesseract-core-lstm.wasm.js','vendor/tesseract-core-6.1.2/tesseract-core-simd-lstm.wasm.js',
+ 'vendor/tesseract-data-1.0.0/jpn.traineddata.gz','vendor/tesseract-data-1.0.0/jpn_vert.traineddata.gz',
+ 'vendor/heic-to-1.6.7/heic-to.min.mjs','jmdict/manifest.json'];
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 (async()=>{
  const expected=Object.fromEntries(files.map(f=>[f,hash(fs.readFileSync(f))]));

@@ -1,13 +1,23 @@
 'use strict';
-const VERSION=31;
+const VERSION=32;
 const CACHE='jp-reader-shell-v'+VERSION;
 const PDF_ASSETS='./vendor/pdfjs-6.5.438/';
-const SHELL=['./','./index.html','./app.js?v='+VERSION,'./morphology.js?v=29','./jmdict.js?v=29','./chapter-preparation.js?v=29','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=29','./epub-import.js?v=30','./vendor/zip-2.25.1.min.js','./pdf-import.mjs?v=31',...['pdf.min.mjs','pdf.worker.min.mjs','text-assets.zip'].map(file=>PDF_ASSETS+file),'./manifest.webmanifest','./THIRD_PARTY.md'];
+const SHELL=['./','./index.html','./app.js?v='+VERSION,'./morphology.js?v=29','./jmdict.js?v=29','./chapter-preparation.js?v=29','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=29','./epub-import.js?v=30','./vendor/zip-2.25.1.min.js','./pdf-import.mjs?v=32',...['pdf.min.mjs','pdf.worker.min.mjs','text-assets.zip','render-assets.zip'].map(file=>PDF_ASSETS+file),'./manifest.webmanifest','./THIRD_PARTY.md'];
+const OCR_ASSETS=[
+ './ocr-import.mjs?v=32',
+ './vendor/tesseract-6.0.1/tesseract.min.js',
+ './vendor/tesseract-6.0.1/worker.min.js',
+ './vendor/tesseract-core-6.1.2/tesseract-core-lstm.wasm.js',
+ './vendor/tesseract-core-6.1.2/tesseract-core-simd-lstm.wasm.js',
+ './vendor/tesseract-data-1.0.0/jpn.traineddata.gz',
+ './vendor/tesseract-data-1.0.0/jpn_vert.traineddata.gz',
+ './vendor/heic-to-1.6.7/heic-to.min.mjs'
+];
 const CDN='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const MORPH=[CDN+'build/kuromoji.js',...['base','cc','check','tid','tid_map','tid_pos','unk','unk_char','unk_compat','unk_invoke','unk_map','unk_pos'].map(f=>CDN+'dict/'+f+'.dat.gz')];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
- await cache.addAll(SHELL.map(url=>new Request(url,{cache:'reload'})));
+ await cache.addAll([...SHELL,...OCR_ASSETS].map(url=>new Request(url,{cache:'reload'})));
  // The tokenizer assets are pinned and can be reused by the next shell.
  const oldCacheNames=(await caches.keys()).filter(name=>name.startsWith('jp-reader-shell-')&&name!==CACHE);
  await Promise.all(MORPH.map(async url=>{

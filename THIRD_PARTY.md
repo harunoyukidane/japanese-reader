@@ -1,6 +1,8 @@
 # Data and analysis sources
 
-- The app uses the PDF.js 6.5.438 legacy browser build and worker under Apache-2.0. Both come from the pinned `pdfjs-dist` package. The text assets archive contains its CMaps, standard fonts, and their upstream licenses. [PDF.js source](https://github.com/mozilla/pdf.js) · [PDF.js license](vendor/pdfjs-6.5.438/LICENSE)
+- The app uses the PDF.js 6.5.438 legacy browser build and worker under Apache-2.0. Both come from the pinned `pdfjs-dist` package. The bundled archives include CMaps, standard fonts, page-rendering assets, and their upstream licenses. [PDF.js source](https://github.com/mozilla/pdf.js) · [PDF.js license](vendor/pdfjs-6.5.438/LICENSE)
+- Japanese OCR uses Tesseract.js 6.0.1 and the Tesseract.js Core 6.1.2 LSTM builds under Apache-2.0. The horizontal and vertical Japanese language models are the `4.0.0_best_int` models from the pinned `@tesseract.js-data/jpn` and `@tesseract.js-data/jpn_vert` 1.0.0 packages. [Tesseract.js source and license](https://github.com/naptha/tesseract.js/tree/v6.0.1) · [Core source](https://github.com/naptha/tesseract.js-core) · [Language data source](https://github.com/naptha/tessdata)
+- The HEIC fallback uses the separately loaded heic-to 1.6.7 browser bundle under LGPL-3.0. Its source includes the instructions and dependencies used to build the decoder. [heic-to source](https://github.com/hoppergee/heic-to) · [Bundled license](vendor/heic-to-1.6.7/LICENSE)
 
 - [zip.js 2.25.1](https://github.com/gildas-lormeau/zip.js): BSD-3-Clause. The bundled browser build reads EPUB archives locally. [License](vendor/zip-2.25.1.LICENSE.txt).
 

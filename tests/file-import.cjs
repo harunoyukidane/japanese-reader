@@ -119,4 +119,49 @@ async function checkOfflinePdf(page){
  assert.equal(await readText(page),'読んでいる。');
 }
 
-module.exports={checkOfflineEpub,checkOfflinePdf};
+async function checkOfflineOcr(page){
+ const fixture=name=>path.join(__dirname,'fixtures',name);
+ const text=page.getByRole('textbox',{name:'Review and edit recognized text'});
+ const direction=page.getByLabel('Japanese text direction');
+ async function recognize(file,vertical=false){
+  await pick(page,fixture(file));
+  await direction.selectOption(vertical?'vertical':'horizontal');
+  await page.getByRole('button',{name:'Recognize text'}).click();
+  await page.waitForFunction(()=>!/^(Starting Japanese OCR|Recognizing image)/.test(document.querySelector('#fileImportStatus').textContent),null,{timeout:90000});
+  assert.equal(await text.isVisible(),true,await page.locator('#fileImportStatus').textContent());
+  return (await text.inputValue()).replace(/\s/g,'');
+ }
+
+ for(const file of ['ocr-japanese.jpg','ocr-japanese.heic']){
+  assert.match(await recognize(file),/日本語/);
+  const preview=await text.inputValue();
+  await page.getByRole('button',{name:'Import chapters'}).click();
+  await page.locator('#fileImport').waitFor({state:'hidden'});
+  assert.equal(await readText(page),preview);
+  assert.equal(await page.locator('#readerTitle').innerText(),'ocr-japanese · Page 1');
+  await page.reload({waitUntil:'domcontentloaded'});
+  assert.equal(await readText(page),preview);
+ }
+ const vertical=await recognize('ocr-vertical.jpg',true);
+ assert.match(vertical,/東京.*大阪/);
+ await page.locator('#cancelImport').click();
+
+ assert.match(await recognize('ocr-scanned-japanese.pdf'),/日本語/);
+ const edited='日本語を読みます。\nこれは確認した文章です。';
+ await text.fill(edited);
+ const previewPage=page.getByLabel('Preview page');
+ await previewPage.selectOption({label:'Page 2'});
+ assert.match((await text.inputValue()).replace(/\s/g,''),/東京/);
+ await previewPage.selectOption({label:'Page 1'});
+ assert.equal(await text.inputValue(),edited);
+ await page.getByRole('button',{name:'Import chapters'}).click();
+ await page.locator('#fileImport').waitFor({state:'hidden'});
+ assert.equal(await readText(page),edited);
+ await page.reload({waitUntil:'domcontentloaded'});
+ assert.equal(await readText(page),edited);
+ await page.locator('#tabCache').click();
+ const chapters=page.locator('[data-open]').filter({hasText:'OCR test scan'});
+ assert.deepEqual(await chapters.evaluateAll(entries=>entries.map(entry=>entry.firstChild.textContent)),['OCR test scan · Page 1','OCR test scan · Page 2']);
+}
+
+module.exports={checkOfflineEpub,checkOfflinePdf,checkOfflineOcr};

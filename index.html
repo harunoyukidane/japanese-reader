@@ -96,14 +96,28 @@ dialog::backdrop { background: #15252c66 }
   </form>
   <button id="choosePaste" autofocus>Paste text</button>
   <button id="chooseImport">Import file</button>
-  <input type="file" id="readingFile" accept=".epub,application/epub+zip,.pdf,application/pdf" hidden>
+  <input type="file" id="readingFile" accept=".epub,application/epub+zip,.pdf,application/pdf,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif" hidden>
 </dialog>
 <dialog id="fileImport" aria-labelledby="fileImportHeading">
   <h2 id="fileImportHeading">Import file</h2>
   <p id="fileImportStatus" role="status"></p>
+  <div id="fileOcrOptions" hidden>
+    <label>Japanese text direction
+      <select id="fileOcrDirection">
+        <option value="horizontal">Horizontal</option>
+        <option value="vertical">Vertical (right to left)</option>
+      </select>
+    </label>
+    <button id="startOcr">Recognize text</button>
+  </div>
   <div id="fileImportDetails" hidden>
     <h3 id="fileImportTitle"></h3>
     <p id="fileImportPreview" lang="ja"></p>
+    <div id="fileOcrReview" hidden>
+      <label>Preview page <select id="fileOcrPage"></select></label>
+      <label for="fileOcrText">Review and edit recognized text</label>
+      <textarea id="fileOcrText" lang="ja" spellcheck="false"></textarea>
+    </div>
   </div>
   <button id="cancelImport" autofocus>Cancel</button>
   <button id="saveImport" hidden>Import chapters</button>
@@ -150,7 +164,7 @@ dialog::backdrop { background: #15252c66 }
       <div id="dataStatus"></div>
       <div id="offlineStatus">Preparing offline resources…</div>
     </div>
-    <small>Build reader-v31 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
+    <small>Build reader-v32 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
   </details>
 </dialog>
 <script src="./dictionary.js?v=25"></script>
@@ -163,6 +177,6 @@ dialog::backdrop { background: #15252c66 }
 <script src="./morphology.js?v=29"></script>
 <script src="./vendor/zip-2.25.1.min.js"></script>
 <script src="./epub-import.js?v=30"></script>
-<script src="./app.js?v=31"></script>
+<script src="./app.js?v=32"></script>
 </body>
 </html>

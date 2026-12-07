@@ -4,16 +4,21 @@ Paste Japanese text, cache chapters, inspect morphology and possible grammar,
 and keep adaptive furigana progress on the device.
 
 The reader reopens your last chapter at its saved scroll position. Use **+** to
-paste new text or import an EPUB or PDF, **☰** to browse saved chapters, and **⋮** to
+paste new text or import an EPUB, PDF, or photo, **☰** to browse saved chapters, and **⋮** to
 change the reading preferences you chose on first use.
 
 Choose **+ → Import file** to preview a DRM-free EPUB or a PDF with selectable
 text. EPUB sections become chapters in book order. Each PDF page with text
 becomes a chapter labeled with its original page number. Check the preview
 when importing vertical or multi-column text, since PDF text extraction can
-follow a different reading order. Image-only PDFs require OCR. After you
-confirm, the first imported chapter opens. The browser extracts and stores the
-text locally, and import works offline after the app is cached.
+follow a different reading order. After you confirm, the first imported chapter
+opens.
+
+For scanned PDF pages and JPG, PNG, WebP, AVIF, or HEIC/HEIF photos, choose
+the Japanese text direction and select **Recognize text**. Review and edit
+each recognized page before importing. For mixed PDFs, OCR fills pages that
+had no selectable text. The browser processes and stores text locally.
+OCR and file import work offline after the app and its recognition models are cached.
 
 Kuromoji 0.1.2/IPADIC supplies token surfaces, dictionary forms, grammatical
 categories, and readings. `morphology.js` groups predicate/auxiliary chains;

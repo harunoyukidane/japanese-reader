@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v31';
+const RELEASE = 'reader-v32';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
@@ -450,41 +450,104 @@ $('choosePaste').onclick=()=>{
 $('chooseImport').onclick=()=>$('readingFile').click();
 
 let importAttempt=null;
+const photoExtensions=new Set(['jpg','jpeg','png','webp','avif','heic','heif']);
+
+function showImportPreview(attempt,book,review=false){
+ attempt.book=book;
+ attempt.review=review;
+ $('fileImportTitle').textContent=book.title;
+ const {chapters,skipped}=book;
+ const count=chapters.length===1?'1 chapter':chapters.length+' chapters';
+ const unit=attempt.format==='EPUB'?'section':'page';
+ const skippedMessage=skipped===1?' 1 '+unit+' has no readable text.':skipped?' '+skipped+' '+unit+'s have no readable text.':'';
+ $('fileImportStatus').textContent=count+' ready to import.'+skippedMessage;
+ $('fileImportPreview').hidden=review;
+ $('fileOcrReview').hidden=!review;
+ if(review){
+   $('fileOcrPage').replaceChildren(...chapters.map((chapter,index)=>new Option('Page '+chapter.page,index)));
+   $('fileOcrText').value=chapters[0].text;
+ }else{
+   const preview=Array.from(chapters[0].text.slice(0,1000));
+   $('fileImportPreview').textContent=preview.slice(0,500).join('')+(preview.length>500?'…':'');
+ }
+ $('fileImportDetails').hidden=false;
+ $('saveImport').disabled=false;
+ $('saveImport').hidden=false;
+}
+
 $('readingFile').onchange=async e=>{
  const file=e.target.files[0];
  e.target.value='';
  if(!file)return;
  const extension=file.name.split('.').pop().toLowerCase();
- const format=extension==='pdf'?'PDF':extension==='epub'?'EPUB':null;
+ const format=extension==='pdf'?'PDF':extension==='epub'?'EPUB':photoExtensions.has(extension)?'photo':null;
  importAttempt?.controller.abort();
- const attempt={book:null,saving:false,controller:new AbortController()};
+ const attempt={file,format,book:null,sourceBook:null,saving:false,controller:new AbortController()};
  importAttempt=attempt;
  $('addReading').close();
  $('fileImportHeading').textContent=format?'Import '+format:'Import file';
- $('fileImportStatus').textContent=format?'Reading '+format+'…':'Choose an EPUB or PDF file.';
+ $('fileImportStatus').textContent=format?'Reading '+format+'…':'Choose an EPUB, PDF, or supported photo.';
+ $('fileOcrOptions').hidden=format!=='photo';
+ $('startOcr').disabled=false;
  $('fileImportDetails').hidden=true;
  $('saveImport').hidden=true;
  openDialog('fileImport');
  if(!format)return;
+ if(format==='photo'){
+   $('fileImportStatus').textContent=file.name;
+   return;
+ }
  try{
    const book=format==='PDF'
-     ? await (await import('./pdf-import.mjs?v=31')).readPdf(file,attempt.controller.signal)
+     ? await (await import('./pdf-import.mjs?v=32')).readPdf(file,attempt.controller.signal)
      : await ReaderEpub.readBook(file);
    if(importAttempt!==attempt||!$('fileImport').open)return;
-   attempt.book=book;
-   const {title, chapters, skipped}=book;
-   $('fileImportTitle').textContent=title;
-   const preview=Array.from(chapters[0].text.slice(0,1000));
-   $('fileImportPreview').textContent=preview.slice(0,500).join('')+(preview.length>500?'…':'');
-   const count=chapters.length===1?'1 chapter':chapters.length+' chapters';
-   const unit=format==='PDF'?'page':'section';
-   const skippedMessage=skipped===1?' 1 '+unit+' has no readable text.':skipped?' '+skipped+' '+unit+'s have no readable text.':'';
-   $('fileImportStatus').textContent=count+' ready to import.'+skippedMessage;
-   $('fileImportDetails').hidden=false;
-   $('saveImport').hidden=false;
+   attempt.sourceBook=book;
+   $('fileOcrOptions').hidden=!book.scannedPages?.length;
+   if(book.chapters.length)showImportPreview(attempt,book);
+   else $('fileImportStatus').textContent='This PDF has no selectable text. Use OCR to read the scanned pages.';
  }catch(error){
    if(importAttempt===attempt)$('fileImportStatus').textContent=error.message;
  }
+};
+$('startOcr').onclick=async()=>{
+ const attempt=importAttempt;
+ if(!attempt||attempt.saving||$('startOcr').disabled)return;
+ const signal=attempt.controller.signal;
+ const vertical=$('fileOcrDirection').value==='vertical';
+ const pages=attempt.sourceBook?.scannedPages ?? null;
+ $('startOcr').disabled=true;
+ $('saveImport').hidden=true;
+ $('fileImportDetails').hidden=true;
+ $('fileImportStatus').textContent='Starting Japanese OCR…';
+ try{
+   const {recognizeScan}=await import('./ocr-import.mjs?v=32');
+   const recognized=await recognizeScan(attempt.file,pages,vertical,signal,(number,total)=>{
+     if(importAttempt===attempt)$('fileImportStatus').textContent='Recognizing image '+number+' of '+total+'…';
+   });
+   if(importAttempt!==attempt||signal.aborted)return;
+   if(!recognized.length)throw Error('OCR found no text. Try a clearer image or a different text direction.');
+   const source=attempt.sourceBook;
+   const title=source?.title||attempt.file.name.replace(/\.[^.]+$/,'')||'Photo';
+   const chapters=[...(source?.chapters||[]).map(chapter=>({...chapter})),...recognized].sort((a,b)=>a.page-b.page);
+   const skipped=(pages?.length||1)-recognized.length;
+   showImportPreview(attempt,{title,chapters,skipped},true);
+ }catch(error){
+   if(importAttempt===attempt&&!signal.aborted){
+     if(attempt.book)showImportPreview(attempt,attempt.book,attempt.review);
+     $('fileImportStatus').textContent=error.message;
+   }
+ }finally{
+   if(importAttempt===attempt)$('startOcr').disabled=false;
+ }
+};
+$('fileOcrPage').onchange=()=>{
+ $('fileOcrText').value=importAttempt.book.chapters[$('fileOcrPage').value].text;
+};
+$('fileOcrText').oninput=()=>{
+ const {chapters}=importAttempt.book;
+ chapters[$('fileOcrPage').value].text=$('fileOcrText').value;
+ $('saveImport').disabled=!chapters.some(chapter=>chapter.text.trim());
 };
 $('cancelImport').onclick=()=>$('fileImport').close();
 $('fileImport').addEventListener('cancel',event=>{
@@ -498,10 +561,13 @@ $('fileImport').addEventListener('close',()=>{
 $('saveImport').onclick=async()=>{
  const attempt=importAttempt;
  if(!attempt?.book||attempt.saving)return;
+ const {title}=attempt.book;
+ const chapters=attempt.book.chapters.filter(chapter=>chapter.text.trim());
+ if(!chapters.length)return;
  attempt.saving=true;
  $('saveImport').disabled=true;
  $('cancelImport').disabled=true;
- const {title,chapters}=attempt.book;
+ $('startOcr').disabled=true;
  const batch=crypto.randomUUID();
  const updated=Date.now();
  const width=Math.max(2,String(chapters.length).length);
@@ -523,6 +589,7 @@ $('saveImport').onclick=async()=>{
    attempt.saving=false;
    $('saveImport').disabled=false;
    $('cancelImport').disabled=false;
+   $('startOcr').disabled=false;
  }
  docs.unshift(...imported);
  $('fileImport').close();
