@@ -43,6 +43,7 @@ jobs:
           node-version: 22
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
+      - run: python3 scripts/build_jmdict.py --output jmdict
       - run: node tests/browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
@@ -61,6 +62,7 @@ jobs:
           node-version: 22
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
+      - run: python3 scripts/build_jmdict.py --output jmdict
       - run: node tests/wait-live.cjs
       - run: node tests/browser.cjs
         env:

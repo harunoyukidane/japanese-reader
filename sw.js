@@ -1,7 +1,7 @@
 'use strict';
-const VERSION=28;
+const VERSION=29;
 const CACHE='jp-reader-shell-v'+VERSION;
-const SHELL=['./','./index.html','./app.js?v='+VERSION,'./morphology.js?v=25','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=25','./jmdict-data.js?v=25','./manifest.webmanifest','./THIRD_PARTY.md'];
+const SHELL=['./','./index.html','./app.js?v='+VERSION,'./morphology.js?v=29','./jmdict.js?v=29','./chapter-preparation.js?v=29','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=29','./manifest.webmanifest','./THIRD_PARTY.md'];
 const CDN='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const MORPH=[CDN+'build/kuromoji.js',...['base','cc','check','tid','tid_map','tid_pos','unk','unk_char','unk_compat','unk_invoke','unk_map','unk_pos'].map(f=>CDN+'dict/'+f+'.dat.gz')];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
@@ -43,6 +43,9 @@ self.addEventListener('message',event=>{
 self.addEventListener('fetch',event=>{
  if(event.request.method!=='GET')return;
  const url=new URL(event.request.url),scope=new URL(self.registration.scope);
+ // JMdict verifies assets and stores the core and matching extended entries in
+ // IndexedDB. Caching responses here would retain entire extended partitions.
+ if(url.origin===scope.origin&&url.pathname.startsWith(scope.pathname+'jmdict/'))return;
  const dictionaryPath=scope.pathname+'kuromoji-dict/';
  const dictionaryFile=url.origin===scope.origin&&url.pathname.startsWith(dictionaryPath)?url.pathname.slice(dictionaryPath.length):null;
  const remote=dictionaryFile&&MORPH.includes(CDN+'dict/'+dictionaryFile)?CDN+'dict/'+dictionaryFile:null;

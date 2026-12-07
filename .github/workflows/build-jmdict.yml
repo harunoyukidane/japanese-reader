@@ -1,27 +1,50 @@
-name: Build JMdict dictionary
+name: Build and deploy Japanese Reader
 on:
   push:
-    paths:
-      - 'scripts/build_jmdict.py'
-      - '.github/workflows/build-jmdict.yml'
+    branches: [main]
   workflow_dispatch:
-  schedule:
-    - cron: '0 3 1 * *'
+
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: japanese-reader-pages
+  cancel-in-progress: false
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build JMdict English lookup
-        run: python scripts/build_jmdict.py
-      - name: Commit updated data
+      - name: Build pinned JMdict assets
+        run: python scripts/build_jmdict.py --output _site/jmdict
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify dictionary data and offline lookup
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add jmdict-data.js
-          git diff --cached --quiet || (git commit -m "Refresh JMdict English lookup" && git push)
+          npm install --ignore-scripts --no-audit --no-fund
+          npm run test:dictionary -- _site/jmdict
+      - name: Stage reader
+        run: |
+          cp index.html manifest.webmanifest THIRD_PARTY.md *.js _site/
+          touch _site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Deploy static reader and dictionary
+        id: pages
+        uses: actions/deploy-pages@v4

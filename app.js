@@ -1,13 +1,15 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v28';
+const RELEASE = 'reader-v29';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
 const saveJSON = (key,value) => {try{localStorage.setItem(key,JSON.stringify(value))}catch{$('storageStatus').textContent='Changes are in memory. Export a backup to keep them.'}};
 let db, current=null, selected=null, engine=null;
 let pendingWrites=0;
+let dictionary, currentAnnotation, indexedEngine, indexingCore, shellPreparation;
+const preparing = new Map();
 let docs=[], view, scrollTimer, clampedScroll;
 const progressKey='jp-reader-progress';
 let progress=readJSON(progressKey,{});
@@ -23,10 +25,18 @@ let prefs={level:'N5',katakana:true,furigana:'adaptive',...readJSON('jp-reader-p
 let vocab=readJSON('jp-vocab-v2',{});
 if(!vocab || typeof vocab!=='object'||Array.isArray(vocab))vocab={};
 let tokenizerStatus='Loading Japanese tokenizer…';
-const jlptStatus=`JMdict: ${(window.JMDICT_WORDS||[]).length} entries · Fantasy/SF: ${(window.GENRE_WORDS||[]).length} entries · OpenJLPT: ${(window.OPENJLPT_VOCAB||[]).length} vocabulary entries · ${(window.OPENJLPT_GRAMMAR||[]).length} grammar entries · CC BY-SA 4.0`;
-$('dataStatus').textContent=jlptStatus;
+const bundledData=`Fantasy/SF: ${(window.GENRE_WORDS||[]).length} entries · OpenJLPT: ${(window.OPENJLPT_VOCAB||[]).length} vocabulary entries · ${(window.OPENJLPT_GRAMMAR||[]).length} grammar entries`;
+function showDataStatus(status){$('dataStatus').textContent=status+' · '+bundledData}
+showDataStatus('Checking JMdict data…');
 const RANK={none:0,N5:1,N4:2,N3:3,N2:4,N1:5};
-function persist(){saveJSON('jp-vocab-v2',vocab)}
+function persist(keys=Object.keys(vocab)){
+ const updatedAt=Date.now();
+ for(const key of keys)vocab[key].updatedAt=updatedAt;
+ saveJSON('jp-vocab-v2',vocab);
+ if(db)ReaderJMdict.transaction(db,['readingProgress'],'readwrite',({readingProgress})=>{
+   for(const key of keys)readingProgress.put({key,state:vocab[key]},key);
+ }).catch(error=>{$('storageStatus').textContent='Could not save word progress to IndexedDB: '+error.message});
+}
 function savePrefs(){saveJSON('jp-reader-prefs',prefs)}
 function keyOf(p){return (p.lemma||p.w)+'|'+(p.lemmaReading||p.r||'')}
 function stateOf(p){
@@ -39,21 +49,95 @@ function stateOf(p){
  return vocab[key];
 }
 function initDB(){return new Promise((resolve,reject)=>{
- const r=indexedDB.open(DB,1);
- r.onupgradeneeded=()=>r.result.createObjectStore('texts',{keyPath:'id'});
- r.onsuccess=()=>{db=r.result;resolve()};r.onerror=()=>reject(r.error);
+ const r=indexedDB.open(DB,3);
+ r.onupgradeneeded=()=>ChapterPreparation.upgrade(r.result,r.transaction);
+ r.onsuccess=()=>{
+   db=r.result;
+   db.onversionchange=()=>db.close();
+   dictionary=ReaderJMdict.create(db,new URL('./jmdict/',location.href),showDataStatus);
+   resolve();
+ };
+ r.onblocked=()=>{$('storageStatus').textContent='Close other Japanese Reader tabs to finish upgrading storage.'};
+ r.onerror=()=>reject(r.error);
 })}
 function store(mode,val){return new Promise((resolve,reject)=>{
- const tx=db.transaction('texts',mode),s=tx.objectStore('texts');
+ const tx=db.transaction('chapters',mode),s=tx.objectStore('chapters');
  const r=mode==='readonly'?(val==='all'?s.getAll():s.get(val)):s.put(val);
  let result;r.onsuccess=()=>{result=r.result};
  tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage transaction aborted'));
 })}
-function remove(id){return new Promise((resolve,reject)=>{
- const tx=db.transaction('texts','readwrite');const texts=tx.objectStore('texts');
- if(id===undefined)texts.clear();else texts.delete(id);
- tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage transaction aborted'));
-})}
+function remove(id){
+ return ReaderJMdict.transaction(db,['chapters','annotations'],'readwrite',({chapters,annotations})=>{
+   if(id===undefined){chapters.clear();annotations.clear()}
+   else {chapters.delete(id);annotations.delete(IDBKeyRange.bound([id],[id,Number.MAX_SAFE_INTEGER]))}
+ });
+}
+async function loadDictionary(targetEngine=engine){
+ try{
+   const {manifest,entries}=await dictionary.initialize();
+   if(targetEngine && indexedEngine!==targetEngine){
+     if(indexingCore?.engine!==targetEngine){
+       const pending=targetEngine.setCommon(entries).then(()=>{indexedEngine=targetEngine});
+       indexingCore={engine:targetEngine,pending};
+     }
+     await indexingCore.pending;
+   }
+   showDataStatus(`JMdict common: ${manifest.common.entries.toLocaleString()} entries · ${ReaderJMdict.formatBytes(manifest.common.bytes)} · stored offline`);
+   return {dictionary,manifest};
+ }catch(error){
+   showDataStatus('JMdict unavailable: '+error.message);
+   throw error;
+ }
+}
+function showChapterStatus(status,error){
+ $('chapterStatus').textContent=status+(error?' · '+error:'');
+ $('retryChapter').hidden=status!=='Partially prepared';
+}
+async function prepareCurrent(retry=false){
+ const doc=current;
+ if(!doc)return;
+ const selectedChapter=()=>current?.id===doc.id&&current.text===doc.text;
+ const report=(status,error)=>{if(selectedChapter())showChapterStatus(status,error)};
+ try{
+   const saved=await ChapterPreparation.load(db,doc);
+   if(!selectedChapter())return;
+   if(saved){
+     currentAnnotation=saved;
+     refreshReader();
+     if(!retry){report(saved.status,saved.error);return}
+   }
+   if(!engine){
+     if(tokenizerFailed)report('Partially prepared','Reconnect and retry the tokenizer.');
+     return;
+   }
+   const targetEngine=engine;
+   let job=preparing.get(doc.id);
+   if(job?.text!==doc.text){
+     const pending=ChapterPreparation.prepare(doc,targetEngine,()=>loadDictionary(targetEngine),shellPreparation,
+       detail=>report('Preparing',detail),parts=>{
+         if(selectedChapter()&&!currentAnnotation){currentAnnotation={parts};refreshReader()}
+       }).then(async result=>{
+       try{
+         if(!await ChapterPreparation.save(db,doc,result))return ChapterPreparation.load(db,doc);
+       }catch(error){
+         return {...result,status:'Partially prepared',error:'Could not save annotations: '+error.message};
+       }
+       return result;
+     });
+     job={text:doc.text,pending};
+     preparing.set(doc.id,job);
+   }
+   report('Preparing');
+   let result;
+   try{result=await job.pending}
+   finally{if(preparing.get(doc.id)===job)preparing.delete(doc.id)}
+   if(selectedChapter()&&result){
+     currentAnnotation=result;
+     refreshReader();
+     report(result.status,result.error);
+   }
+ }catch(error){report('Partially prepared','Could not prepare chapter: '+error.message)}
+}
 function showView(which){
  view=which;
  if(which!=='reader')exposureObserver?.disconnect();
@@ -131,9 +215,9 @@ function refreshFurigana(){
 }
 function observeReading(){
  exposureObserver?.disconnect();
- if(!engine||!('IntersectionObserver' in window))return;
+ if(!currentAnnotation||!('IntersectionObserver' in window))return;
  exposureObserver=new IntersectionObserver(entries=>{
-   let changed=false;
+   const changed=new Set();
    for(const entry of entries){
      if(!entry.isIntersecting||document.visibilityState!=='visible')continue;
      const index=Number(entry.target.dataset.index),p=$('reading')._parts[index];
@@ -142,16 +226,16 @@ function observeReading(){
      if(observedOccurrences.has(id))continue;
      observedOccurrences.add(id);
      const x=stateOf(p);x.encounters=(Number.isSafeInteger(x.encounters)&&x.encounters>0?x.encounters:0)+1;
-     changed=true;
+     changed.add(keyOf(p));
    }
-   if(changed){persist();refreshFurigana()}
+   if(changed.size){persist(changed);refreshFurigana()}
  },{threshold:0.5});
  $('reading').querySelectorAll('[data-index]').forEach(node=>exposureObserver.observe(node));
 }
 function render(){
  if(!current)return;
  $('readerTitle').textContent=current.title;
- const parts=parse(current.text);
+ const parts=currentAnnotation?.parts|| (engine ? [{raw:current.text}] : parse(current.text));
  $('reading').innerHTML=parts.map((p,i)=>{
    if(p.raw!==undefined)return esc(p.raw);
    if(p.katakana&&!prefs.katakana)return esc(p.w);
@@ -162,13 +246,18 @@ function render(){
 }
 function openDoc(doc,focus=false){
  if(current&&view==='reader')saveProgress();
- if(current?.id!==doc.id)observedOccurrences=new Set();
+ if(current?.id!==doc.id||current.text!==doc.text){
+   observedOccurrences=new Set();
+   currentAnnotation=null;
+   showChapterStatus('Preparing');
+ }
  current=doc;
  showView('reader');
  const saved=positions.get(doc.id);
  renderAt(Number.isFinite(saved)&&saved>0?saved:0);
  saveProgress();
  if(focus)$('readerTitle').focus({preventScroll:true});
+ prepareCurrent();
 }
 function refreshReader(){
  if(current&&view==='reader')renderAt(readingPosition());
@@ -182,16 +271,21 @@ window.addEventListener('pagehide',()=>{if(current&&view==='reader')saveProgress
 let lastToken;
 function closePopup(){ $('panel').style.display='none';$('popupBackdrop').style.display='none' }
 function showWord(p,countTap=true){
- selected=p;const x=stateOf(p);if(countTap)x.taps=(x.taps||0)+1;persist();
+ selected=p;const x=stateOf(p),key=keyOf(p);if(countTap)x.taps=(x.taps||0)+1;persist([key]);
  const panel=$('panel');panel.style.display='block';$('popupBackdrop').style.display='block';
  panel.innerHTML='<div class="popupHeading"><div><strong>'+esc(p.w)+'</strong><div id="wordReading">'+esc(p.r||'Reading unavailable — no reading guessed')+'</div></div><button id="dismiss" aria-label="Close word helper">×</button></div>'+
    (p.proper?'<p class="muted">Proper name: this dictionary reading may differ in the story.</p>':'')+
-   '<p>'+esc(p.m)+'</p><p>Dictionary form: <b>'+esc(p.lemma||p.w)+'</b>'+((p.lemmaReading&&p.lemma!==p.w)?' ('+esc(p.lemmaReading)+')':'')+'</p>'+
+   '<p>'+esc(p.m)+(p.senses?.length?' <small>'+esc(p.senses[0].source)+'</small>':'')+'</p>'+
+   (p.senses?.length>1?'<details><summary>Other possible meanings</summary><ul>'+p.senses.slice(1).map(s=>'<li>'+esc(s.m)+' <small>'+esc(s.source)+'</small></li>').join('')+'</ul></details>':'')+
+   (p.alternateReadings?.length?'<p class="muted">Other dictionary readings: '+p.alternateReadings.map(esc).join(' · ')+'</p>':'')+
+   (p.lookupStatus==='unavailable'?'<p class="muted">Extended dictionary lookup incomplete. Retry chapter preparation when online.</p>':'')+
+   '<p>Dictionary form: <b>'+esc(p.lemma||p.w)+'</b>'+((p.lemmaReading&&p.lemma!==p.w)?' ('+esc(p.lemmaReading)+')':'')+'</p>'+
    '<p id="wordLevel">Vocabulary: '+esc(p.level)+' · '+esc(p.source)+'</p>'+
    (p.notes?.length?'<p id="conjugation">'+p.notes.map(esc).join(' · ')+'</p>':'')+
    (p.grammar||[]).map(g=>'<div class="grammar"><b>Possible grammar: '+esc(g.pattern)+' · '+esc(g.level)+' · OpenJLPT</b><p>'+esc(g.meaning)+'</p><p>'+esc(g.formation)+'</p><p class="muted">'+esc(g.notes)+'</p></div>').join('')+
    (p.morphology?'<details><summary>Morphological analysis</summary>'+p.morphology.map(t=>'<div>'+esc(t.surface)+' → '+esc(t.lemma)+' · '+esc([t.pos,t.detail,t.type,t.form].filter(v=>v&&v!=='*').join(' / '))+'</div>').join('')+'</details>':'')+
    (p.r&&/\p{Script=Han}/u.test(p.w)?'<label><input id="wordFurigana" type="checkbox" '+(visibleFurigana(p)?'checked':'')+'> Show furigana</label>':'')+
+   ' <label>Familiarity <select id="wordFamiliarity">'+['','New','Learning','Familiar','Known'].map(rating=>'<option value="'+rating+'"'+((x.familiarity||'')===rating?' selected':'')+'>'+(rating||'Not rated')+'</option>').join('')+'</select></label>'+
    ((!p.m||p.m.startsWith('Meaning not available')||p.m.startsWith('Morphological analysis unavailable'))&&!x.meaningKnown?'<div class="actions"><button id="onlineLookup">Search dictionary online</button></div>':'');
  if($('wordFurigana'))$('wordFurigana').onchange=e=>{
    const show=e.target.checked;
@@ -200,7 +294,12 @@ function showWord(p,countTap=true){
    x.encounters=show?0:x.encounters||0;
    x.readingReset=show;x.furiganaOverride=show?undefined:false;
    delete x.readingKnown;delete x.help;delete x.known;delete x.seen;
-   persist();refreshFurigana();
+   persist([key]);refreshFurigana();
+ };
+ $('wordFamiliarity').onchange=e=>{
+   if(e.target.value)x.familiarity=e.target.value;
+   else delete x.familiarity;
+   persist([key]);
  };
  if($('onlineLookup'))$('onlineLookup').onclick=()=>{if(!navigator.onLine){alert('Online lookup needs a connection.');return}window.open('https://jisho.org/search/'+encodeURIComponent(p.lemma||p.w),'_blank','noopener,noreferrer')};
  $('dismiss').onclick=()=>{closePopup();lastToken?.focus()};$('dismiss').focus();
@@ -218,10 +317,11 @@ async function loadTokenizer(){
      const timeout=setTimeout(()=>reject(Error('Dictionary loading timed out')),90000);
      window.kuromoji.builder({dicPath:new URL('./kuromoji-dict/',location.href).pathname}).build((e,t)=>{clearTimeout(timeout);e?reject(e):resolve(t)});
    });
-   engine=window.JapaneseMorphology.create(tokenizer,window.JP_WORDS,window.OPENJLPT_VOCAB,window.OPENJLPT_GRAMMAR,window.JMDICT_WORDS||[],window.GENRE_WORDS||[]);
-   tokenizerStatus='Japanese morphological tokenizer ready';refreshReader();
+   engine=window.JapaneseMorphology.create(tokenizer,window.JP_WORDS,window.OPENJLPT_VOCAB,window.OPENJLPT_GRAMMAR,window.GENRE_WORDS||[]);
+   tokenizerStatus='Japanese morphological tokenizer ready';
  }catch(e){tokenizerFailed=true;tokenizerStatus='Tokenizer unavailable: '+e.message+'. Text remains readable; analysis is unverified.'}
  $('tokenizerStatus').textContent=tokenizerStatus;$('retryTokenizer').disabled=false;updateRetry();
+ if(current)prepareCurrent();
 }
 let resolveWorker, rejectWorker, workerReady;
 function resetWorkerReady(){
@@ -306,16 +406,24 @@ async function cacheOffline(){
      navigator.serviceWorker.addEventListener('controllerchange',check);check();
    });
    resolveWorker();
-   const channel=new MessageChannel();
-   channel.port1.onmessage=e=>{offlineFailed=!e.data.ok;updateRetry();channel.port1.close();$('offlineStatus').textContent=e.data.ok?'Offline resources ready (tokenizer, dictionaries and reader).':'Offline resources incomplete: '+e.data.error};
-   registration.active.postMessage({type:'CACHE_MORPHOLOGY'},[channel.port2]);
- }catch(e){offlineFailed=true;updateRetry();rejectWorker(e);$('offlineStatus').textContent='Offline resources unavailable: '+e.message}
+   await new Promise((resolve,reject)=>{
+     const channel=new MessageChannel();
+     const timer=setTimeout(()=>{channel.port1.close();reject(Error('Offline storage timed out'))},60000);
+     channel.port1.onmessage=e=>{
+       clearTimeout(timer);channel.port1.close();
+       if(e.data.ok)resolve();else reject(Error(e.data.error));
+     };
+     registration.active.postMessage({type:'CACHE_MORPHOLOGY'},[channel.port2]);
+   });
+   $('offlineStatus').textContent='Offline reader and tokenizer ready';
+   return true;
+ }catch(e){offlineFailed=true;updateRetry();rejectWorker(e);$('offlineStatus').textContent='Offline resources unavailable: '+e.message;return false}
 }
 $('popupBackdrop').onclick=closePopup;
 $('reading').addEventListener('click',e=>{const node=e.target.closest('[data-index]');if(node){lastToken=node;showWord($('reading')._parts[Number(node.dataset.index)])}});
 $('reading').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const node=e.target.closest('[data-index]');if(node){e.preventDefault();node.click()}}});
 // Keep focus within the helper while it is open.
-$('panel').addEventListener('keydown',e=>{if(e.key!=='Tab')return;const els=[...$('panel').querySelectorAll('button,input,summary')];const first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}});
+$('panel').addEventListener('keydown',e=>{if(e.key!=='Tab')return;const els=[...$('panel').querySelectorAll('button,input,select,summary')];const first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}});
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&$('panel').style.display==='block'){closePopup();lastToken?.focus()}
 });
@@ -380,8 +488,11 @@ function validateBackup(data){
  return data;
 }
 $('exportBackup').onclick=async()=>{
- const docs=await store('readonly','all');const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([JSON.stringify({version:2,docs,vocab,prefs},null,2)],{type:'application/json'}));a.download='japanese-reader-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ if(current&&view==='reader')saveProgress();
+ const docs=(await store('readonly','all')).map(({id,title,text,updated})=>({id,title,text,updated}));
+ const a=document.createElement('a');
+ const backup={version:2,docs,vocab,prefs,progress:{id:current?.id,positions:Object.fromEntries(positions)}};
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));a.download='japanese-reader-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 $('importBackup').onclick=()=>$('backupFile').click();
 $('backupFile').onchange=async e=>{
@@ -390,16 +501,32 @@ $('backupFile').onchange=async e=>{
  pendingWrites++;
  try{const data=validateBackup(JSON.parse(await file.text()));
  // A single chapter transaction makes invalid/quota-failed imports atomic.
- await new Promise((resolve,reject)=>{const tx=db.transaction('texts','readwrite');for(const d of data.docs)tx.objectStore('texts').put(d);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage transaction aborted'));tx.onabort=()=>reject(tx.error||Error('Import aborted'))});
+ await ReaderJMdict.transaction(db,['chapters'],'readwrite',({chapters})=>{
+   for(const {id,title,text,updated} of data.docs)chapters.put({id,title,text,updated});
+ });
  vocab={...vocab,...data.vocab};persist();
+ if(data.progress?.positions && typeof data.progress.positions==='object'){
+   for(const [id,position] of Object.entries(data.progress.positions)){
+     if(Number.isFinite(position)&&position>=0)positions.set(id,position);
+   }
+ }
  if(data.prefs){
    prefs={...prefs,...data.prefs};savePrefs();syncPreferences();
    if(needsSetup)$('preferences').close();
    needsSetup=false;
  }
  await refreshLibrary();
- if(current)current=docs.find(doc=>doc.id===current.id)||current;
- refreshReader();
+ if(current){
+   current=docs.find(doc=>doc.id===current.id)||current;
+   currentAnnotation=null;
+   observedOccurrences=new Set();
+   if(view==='reader')renderAt(positions.get(current.id)||0);
+   prepareCurrent();
+ }else if(typeof data.progress?.id==='string'){
+   const restored=docs.find(doc=>doc.id===data.progress.id);
+   if(restored)openDoc(restored);
+ }
+ saveProgress();
  renderLibrary();
  alert('Backup imported.');
  }catch(e){alert('Import failed: '+e.message)}finally{pendingWrites--;e.target.value=''}
@@ -420,9 +547,26 @@ $('closeSettings').onclick=()=>{
  $('preferences').close();
 };
 $('preferences').addEventListener('cancel',e=>{if(needsSetup)e.preventDefault()});
-$('retryTokenizer').onclick=()=>{resetWorkerReady();cacheOffline();loadTokenizer()};
+$('retryTokenizer').onclick=()=>{resetWorkerReady();shellPreparation=cacheOffline();loadTokenizer()};
+$('retryChapter').onclick=async()=>{
+ if(!engine||offlineFailed){resetWorkerReady();shellPreparation=cacheOffline();if(!engine)await loadTokenizer()}
+ await prepareCurrent(true);
+};
 if(needsSetup)openDialog('preferences');
 initDB().then(async()=>{
+ loadDictionary().catch(()=>{});
+ try{
+   const words=await ReaderJMdict.transaction(db,['readingProgress'],'readonly',({readingProgress},result)=>{
+     const request=readingProgress.getAll();
+     request.onsuccess=()=>result(request.result);
+   });
+   const existing=new Set(words.map(({key})=>key));
+   const legacy=Object.keys(vocab).filter(key=>!existing.has(key));
+   for(const {key,state} of words){
+     if(!Object.hasOwn(vocab,key)||(state.updatedAt||0)>(vocab[key].updatedAt||0))vocab[key]=state;
+   }
+   if(legacy.length)persist(legacy);
+ }catch(error){$('storageStatus').textContent='Could not load word progress from IndexedDB: '+error.message}
  await refreshLibrary();
  const doc=docs.find(d=>d.id===progress.id)||docs[0];
  if(doc)openDoc(doc);else showPaste();
@@ -434,4 +578,4 @@ initDB().then(async()=>{
  showPaste();
  restoreUpdateDraft();
 }).finally(()=>{$('tabPaste').disabled=false});
-loadTokenizer();cacheOffline();
+shellPreparation=cacheOffline();loadTokenizer();

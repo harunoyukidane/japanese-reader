@@ -80,6 +80,8 @@ dialog::backdrop { background: #15252c66 }
       <h2 id="readerTitle" tabindex="-1"></h2>
       <button id="editText">Edit</button>
     </div>
+    <p id="chapterStatus" class="muted" role="status"></p>
+    <button id="retryChapter" type="button" hidden>Retry chapter preparation</button>
     <p class="muted" id="readerHint">Tap vocabulary, katakana terms, or grammar for meanings and explanations. Katakana is shown without furigana.</p>
     <article class="reading" id="reading" lang="ja"></article>
     <div id="popupBackdrop"></div>
@@ -128,16 +130,17 @@ dialog::backdrop { background: #15252c66 }
       <div id="dataStatus"></div>
       <div id="offlineStatus">Preparing offline resources…</div>
     </div>
-    <small>Build reader-v28 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
+    <small>Build reader-v29 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
   </details>
 </dialog>
 <script src="./dictionary.js?v=25"></script>
 <script src="./grammar.js?v=25"></script>
 <script src="./openjlpt-vocab.js?v=25"></script>
 <script src="./openjlpt-grammar.js?v=25"></script>
-<script src="./genre-dictionary.js?v=25"></script>
-<script src="./jmdict-data.js?v=25"></script>
-<script src="./morphology.js?v=25"></script>
-<script src="./app.js?v=28"></script>
+<script src="./genre-dictionary.js?v=29"></script>
+<script src="./jmdict.js?v=29"></script>
+<script src="./chapter-preparation.js?v=29"></script>
+<script src="./morphology.js?v=29"></script>
+<script src="./app.js?v=29"></script>
 </body>
 </html>

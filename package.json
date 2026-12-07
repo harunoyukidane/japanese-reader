@@ -3,10 +3,12 @@
   "private": true,
   "scripts": {
     "test:morphology": "node tests/morphology.cjs",
+    "test:dictionary": "node tests/dictionary.cjs",
     "test:browser": "node tests/browser.cjs",
-    "test": "npm run test:morphology && npm run test:browser"
+    "test": "npm run test:morphology && npm run test:dictionary && npm run test:browser"
   },
   "devDependencies": {
+    "fake-indexeddb": "6.2.4",
     "kuromoji": "0.1.2",
     "playwright": "1.51.1"
   }

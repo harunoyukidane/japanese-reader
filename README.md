@@ -16,26 +16,66 @@ Classifications are community data, not official JLPT lists.
 ## Offline use
 
 Open the site online and check **Offline status and data sources** under **⋮**
-for **Japanese morphological tokenizer ready** and **Offline resources ready**.
-The reader checks for releases while open and switches when you finish editing
-or close the current dialog. Online visits fetch the current page, and offline
-visits use the installed release. The service worker caches the shell,
-bundled JLPT data, pinned Kuromoji script and all twelve dictionary files.
+for the tokenizer and the downloaded JMdict common core. The fantasy/SF glossary
+is bundled with the reader. The service worker caches the shell, bundled JLPT
+data, pinned Kuromoji script and all twelve tokenizer files.
+The reader checks for updates while open and reloads after you finish editing
+or close the current dialog. Offline visits use the installed release.
 Kuromoji's dictionary path is a same-origin worker route; this avoids its
 filesystem path-joining bug with absolute CDN URLs. Offline support requires
 a secure origin, service workers, IndexedDB, and sufficient browser storage.
 Browser storage eviction can remove cached resources; export backups.
 
+Chapters are saved before preparation. **Ready offline** means the annotations
+and required resources have been stored. An unclassified level or a word absent
+from the dictionary can still appear in a prepared chapter. **Partially prepared**
+means a resource or annotation could not be saved or retrieved. Reconnect and
+use **Retry chapter preparation** to finish it.
+
+## Build and publish dictionary data
+
+```sh
+python scripts/build_jmdict.py --output jmdict
+```
+
+The build verifies the pinned English JMdict release checksum and produces a
+manifest, a gzip common core and versioned extended partitions. Common entries
+use the EDRDG `news1`, `ichi1`, `spec1`, `spec2` and `gai1` priority flags
+preserved by the upstream JSON conversion. The release contains 22,580 common
+entries (1,010,166 bytes gzip) and 193,593 extended entries. Its 256 partitions
+range from 76,964 to 91,940 bytes gzip, with 21,253,429 bytes total if each
+partition is downloaded once. Chapters fetch only partitions for unresolved
+lemma/reading pairs, and the reader stores only matched entries and lookup
+results in IndexedDB.
+
+On a fresh local cache, the seven specification examples resolved 21 of 21
+tokens with one partition (85,398 bytes). A 239-character original fantasy/SF
+sample resolved 109 of 112 tokens with ten partitions (832,950 bytes) after the
+examples ran. These measurements exclude the initial core and are reproducible
+with `npm run test:dictionary -- jmdict`.
+
+The first chapter of *銀河鉄道の夜*, with editorial ruby removed, resolved 861
+of 906 tokens. It fetched 31 partitions totaling 2,591,430 bytes after the two
+samples above. Pass a UTF-8 chapter file as the next argument to measure another
+chapter. [Aozora Bunko edition](https://www.aozora.gr.jp/cards/000081/files/456_15050.html)
+
+For GitHub Pages, select **GitHub Actions** as the publishing source. The
+**Build and deploy Japanese Reader** workflow stages the shell and validated
+dataset together, then publishes the artifact after a successful build.
+
 ## Repeatable tests
 
 ```sh
 npm install
+python scripts/build_jmdict.py --output jmdict
 npx playwright install --with-deps chromium
 npm test
 ```
 
 `test:morphology` executes the actual Kuromoji dictionary and verifies readings,
 lemmas, inflections, grouping, and exact preservation of input text.
+`test:dictionary` covers dataset installation, deduplicated partition requests,
+offline cache reuse, sense restrictions, and annotation persistence with fixtures.
 `test:browser` starts a local HTTP server, drives actual desktop and Android-sized
 Chromium through the interface, and writes JSON/screenshot/backup evidence under
 `evidence/`. It tests dictionary loading, taps, sources, ratings, persistence,
@@ -50,13 +90,15 @@ and user agent; they do not replace physical Android device testing.
 IPADIC is not a semantic parser. Context can change potential/passive/honorific
 interpretation, progressive/resulting state, proper-name readings, homographs,
 and compound meanings. These are shown as ambiguous or unavailable rather than
-inventing a gloss. Vocabulary coverage is limited to the bundled data. Literal
+inventing a gloss. Vocabulary coverage combines the glossary, JMdict, and the
+starter supplement. Literal
 grammar matches are possible constructions, not exhaustive syntactic analysis.
 Unsupported browsers keep the text readable with analysis explicitly unavailable.
 
 Existing `jp-reader-v2` chapter storage and v1 backup imports remain supported.
-V2 exports also include reading preferences. No chapter text is sent to a server;
-the initial static resource download contacts jsDelivr. See [data notices](THIRD_PARTY.md).
+V2 exports also include reading preferences and saved positions. The reader requests
+static partition numbers from GitHub Pages and obtains Kuromoji from jsDelivr.
+See [data notices](THIRD_PARTY.md).
 
 ## Adaptive furigana
 
