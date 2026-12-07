@@ -1,6 +1,11 @@
 const { chromium } = require('playwright');
 const kuromoji = require('kuromoji');
 const fs = require('node:fs');
+async function showPaste(page){
+  await page.locator('#tabPaste').click();
+  const choice=page.getByRole('button',{name:'Paste text',exact:true});
+  if(await choice.isVisible())await choice.click();
+}
 const inputs = ['初めて','始めて','作った','お湯を作った','食べられなかった','読んでいる','行った','しなければならない','見つけられなかった','使わせられた','高くなかった','静かだった','勉強してしまった','来られなかった','泳いでいた','帰らなかった','書かせられた','魔法使いのリョウは深淵を覗き込んだ。'];
 (async () => {
   fs.mkdirSync('evidence', { recursive: true });
@@ -34,8 +39,8 @@ const inputs = ['初めて','始めて','作った','お湯を作った','食べ
       await page.locator('#reading .token').first().click();
       console.log('POPUP',viewport.width,input,await page.locator('#panel').innerText());
       await page.locator('#dismiss').click();
-      await page.locator('#tabPaste').click();
-      }catch(e){console.log('LIVE-CASE-FAIL',input,e.message);await page.locator('#tabPaste').click().catch(()=>{})}
+      await showPaste(page);
+      }catch(e){console.log('LIVE-CASE-FAIL',input,e.message);await showPaste(page).catch(()=>{})}
     }
     await page.screenshot({path:`evidence/baseline-${viewport.width}.png`,fullPage:true});
     console.log('BROWSER-ERRORS',JSON.stringify({viewport,errors,failed}));

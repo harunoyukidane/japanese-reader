@@ -31,6 +31,7 @@ jobs:
       - name: Stage reader
         run: |
           cp index.html manifest.webmanifest THIRD_PARTY.md *.js _site/
+          cp -R vendor _site/
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:

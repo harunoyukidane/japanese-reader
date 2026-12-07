@@ -1,7 +1,7 @@
 'use strict';
-const VERSION=29;
+const VERSION=30;
 const CACHE='jp-reader-shell-v'+VERSION;
-const SHELL=['./','./index.html','./app.js?v='+VERSION,'./morphology.js?v=29','./jmdict.js?v=29','./chapter-preparation.js?v=29','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=29','./manifest.webmanifest','./THIRD_PARTY.md'];
+const SHELL=['./','./index.html','./app.js?v='+VERSION,'./morphology.js?v=29','./jmdict.js?v=29','./chapter-preparation.js?v=29','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=29','./epub-import.js?v='+VERSION,'./vendor/zip-2.25.1.min.js','./manifest.webmanifest','./THIRD_PARTY.md'];
 const CDN='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const MORPH=[CDN+'build/kuromoji.js',...['base','cc','check','tid','tid_map','tid_pos','unk','unk_char','unk_compat','unk_invoke','unk_map','unk_pos'].map(f=>CDN+'dict/'+f+'.dat.gz')];
 self.addEventListener('install',event=>event.waitUntil((async()=>{

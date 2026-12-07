@@ -50,6 +50,7 @@ dialog::backdrop { background: #15252c66 }
 .libraryActions { margin-top: 16px }
 .preference { display: block; margin: 10px 0 }
 #preferences details { margin-top: 12px }
+#epubPreview { max-height: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
 [hidden] { display: none !important }
 </style>
 </head>
@@ -58,7 +59,7 @@ dialog::backdrop { background: #15252c66 }
   <nav class="toolbar" aria-label="Reader navigation">
     <button id="tabCache" class="icon" aria-label="Saved texts" aria-haspopup="dialog" aria-controls="libraryView" aria-expanded="false" disabled>☰</button>
     <h1 lang="ja">日本語リーダー</h1>
-    <button id="tabPaste" disabled class="icon" aria-label="Paste new text" title="Paste new text">+</button>
+    <button id="tabPaste" disabled class="icon" aria-label="Add reading" aria-haspopup="dialog" aria-controls="addReading" title="Add reading">+</button>
     <button id="openSettings" class="icon" aria-label="Settings" aria-haspopup="dialog" aria-controls="preferences" title="Settings">⋮</button>
   </nav>
 </header>
@@ -88,6 +89,25 @@ dialog::backdrop { background: #15252c66 }
     <aside id="panel" role="dialog" aria-modal="true" aria-label="Word helper"></aside>
   </section>
 </main>
+<dialog id="addReading" aria-labelledby="addReadingHeading">
+  <form method="dialog" class="dialogHeading">
+    <h2 id="addReadingHeading">Add reading</h2>
+    <button class="icon" aria-label="Close add reading">×</button>
+  </form>
+  <button id="choosePaste" autofocus>Paste text</button>
+  <button id="chooseImport">Import file</button>
+  <input type="file" id="epubFile" accept=".epub,application/epub+zip" hidden>
+</dialog>
+<dialog id="epubImport" aria-labelledby="epubImportHeading">
+  <h2 id="epubImportHeading">Import EPUB</h2>
+  <p id="epubStatus" role="status"></p>
+  <div id="epubDetails" hidden>
+    <h3 id="epubTitle"></h3>
+    <p id="epubPreview" lang="ja"></p>
+  </div>
+  <button id="cancelEpub" autofocus>Cancel</button>
+  <button id="saveEpub" hidden>Import chapters</button>
+</dialog>
 <dialog id="libraryView" aria-labelledby="libraryHeading">
   <div class="dialogHeading">
     <h2 id="libraryHeading">Saved texts</h2>
@@ -130,7 +150,7 @@ dialog::backdrop { background: #15252c66 }
       <div id="dataStatus"></div>
       <div id="offlineStatus">Preparing offline resources…</div>
     </div>
-    <small>Build reader-v29 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
+    <small>Build reader-v30 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
   </details>
 </dialog>
 <script src="./dictionary.js?v=25"></script>
@@ -141,6 +161,8 @@ dialog::backdrop { background: #15252c66 }
 <script src="./jmdict.js?v=29"></script>
 <script src="./chapter-preparation.js?v=29"></script>
 <script src="./morphology.js?v=29"></script>
-<script src="./app.js?v=29"></script>
+<script src="./vendor/zip-2.25.1.min.js"></script>
+<script src="./epub-import.js?v=30"></script>
+<script src="./app.js?v=30"></script>
 </body>
 </html>

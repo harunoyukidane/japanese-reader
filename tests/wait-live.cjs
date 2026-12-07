@@ -3,7 +3,7 @@
 const fs=require('node:fs'),crypto=require('node:crypto');
 const base='https://harunoyukidane.github.io/japanese-reader/';
 const files=['index.html','app.js','morphology.js','sw.js','openjlpt-grammar.js',
- 'jmdict.js','chapter-preparation.js','jmdict/manifest.json'];
+ 'jmdict.js','chapter-preparation.js','epub-import.js','vendor/zip-2.25.1.min.js','jmdict/manifest.json'];
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 (async()=>{
  const expected=Object.fromEntries(files.map(f=>[f,hash(fs.readFileSync(f))]));

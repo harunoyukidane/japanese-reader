@@ -1,5 +1,6 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),path=require('node:path');
+const checkOfflineEpub=require('./epub.cjs');
 const cases=[
  ['初めて','初めて','はじめて','first time'],['始めて','始める','はじめて','begin'],['作った','作る','つくった','make'],
  ['お湯を作った','作る','つくった','make'],['食べられなかった','食べる','たべられなかった','eat'],['読んでいる','読む','よんでいる','read'],
@@ -17,8 +18,12 @@ async function readingParts(page,status='Ready offline'){
  return page.locator('#reading').evaluate(el=>el._parts);
 }
 async function read(page,text,title='Browser regression',status){
- await page.locator('#tabPaste').click();await page.locator('#title').fill(title);await page.locator('#source').fill(text);await page.locator('#openText').click();
+ await choosePaste(page);await page.locator('#title').fill(title);await page.locator('#source').fill(text);await page.locator('#openText').click();
  return readingParts(page,status);
+}
+async function choosePaste(page){
+ await page.locator('#tabPaste').click();
+ await page.getByRole('button',{name:'Paste text',exact:true}).click();
 }
 async function finishSetup(page){
  await page.locator('#preferences').waitFor({state:'visible'});
@@ -202,7 +207,7 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   await page.locator('[data-open]').filter({hasText:'Long chapter'}).click();
   await readingParts(page);
   await page.evaluate(()=>window.scrollTo(0,1800));
-  await page.locator('#tabPaste').click();
+  await choosePaste(page);
   await page.locator('#pasteView').waitFor();
   assert.equal(await page.locator('#source').inputValue(),'');
   await page.locator('#back').click();
@@ -227,6 +232,8 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   const cachedParts=await readingParts(offline);
   assert.ok(cachedParts.find(p=>p.lemma==='軋む').senses.some(s=>s.source==='JMdict'));
   await offline.screenshot({path:`evidence/${name}-offline.png`,fullPage:true});pass(name+': new offline page loads shell, Kuromoji, dictionary, chapter, popup and familiarity');
+  await checkOfflineEpub(offline);
+  pass(name+': offline EPUB preview, local import, first chapter, and book order after reload');
   assert.deepEqual(errors,[]);pass(name+': no uncaught JavaScript errors');await context.close();
  }
  const fallbackContext=await browser.newContext();const fallback=await fallbackContext.newPage();
@@ -240,7 +247,7 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   await ready(page,url);await finishSetup(page);
   await read(page,'ひらがな。\n'.repeat(100),'Chapter during update');
   await page.evaluate(()=>window.scrollTo(0,1200));
-  await page.locator('#tabPaste').click();
+  await choosePaste(page);
   await page.locator('#title').fill('Unfinished chapter');
   await page.locator('#source').fill('まだ書いています。');
   const originalRelease=await page.evaluate(()=>RELEASE);
