@@ -1,5 +1,7 @@
 # Data and analysis sources
 
+- The app uses the PDF.js 6.5.438 legacy browser build and worker under Apache-2.0. Both come from the pinned `pdfjs-dist` package. The text assets archive contains its CMaps, standard fonts, and their upstream licenses. [PDF.js source](https://github.com/mozilla/pdf.js) · [PDF.js license](vendor/pdfjs-6.5.438/LICENSE)
+
 - [zip.js 2.25.1](https://github.com/gildas-lormeau/zip.js): BSD-3-Clause. The bundled browser build reads EPUB archives locally. [License](vendor/zip-2.25.1.LICENSE.txt).
 
 - [Kuromoji.js 0.1.2](https://github.com/takuyaa/kuromoji.js): Apache-2.0; morphological analysis with bundled IPADIC. [IPADIC notice](https://github.com/takuyaa/kuromoji.js/blob/master/NOTICE.md). The pinned browser script and dictionary are loaded from jsDelivr and explicitly cached for offline use. Initial preparation requires a connection and enough browser storage.

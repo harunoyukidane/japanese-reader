@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v30';
+const RELEASE = 'reader-v31';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
@@ -447,57 +447,68 @@ $('choosePaste').onclick=()=>{
  $('addReading').close();
  showPaste(true);
 };
-$('chooseImport').onclick=()=>$('epubFile').click();
+$('chooseImport').onclick=()=>$('readingFile').click();
 
-let epubAttempt=null;
-$('epubFile').onchange=async e=>{
+let importAttempt=null;
+$('readingFile').onchange=async e=>{
  const file=e.target.files[0];
  e.target.value='';
  if(!file)return;
- const attempt={book:null,saving:false};
- epubAttempt=attempt;
+ const extension=file.name.split('.').pop().toLowerCase();
+ const format=extension==='pdf'?'PDF':extension==='epub'?'EPUB':null;
+ importAttempt?.controller.abort();
+ const attempt={book:null,saving:false,controller:new AbortController()};
+ importAttempt=attempt;
  $('addReading').close();
- $('epubStatus').textContent='Reading EPUB…';
- $('epubDetails').hidden=true;
- $('saveEpub').hidden=true;
- openDialog('epubImport');
+ $('fileImportHeading').textContent=format?'Import '+format:'Import file';
+ $('fileImportStatus').textContent=format?'Reading '+format+'…':'Choose an EPUB or PDF file.';
+ $('fileImportDetails').hidden=true;
+ $('saveImport').hidden=true;
+ openDialog('fileImport');
+ if(!format)return;
  try{
-   const book=await ReaderEpub.readBook(file);
-   if(epubAttempt!==attempt)return;
+   const book=format==='PDF'
+     ? await (await import('./pdf-import.mjs?v=31')).readPdf(file,attempt.controller.signal)
+     : await ReaderEpub.readBook(file);
+   if(importAttempt!==attempt||!$('fileImport').open)return;
    attempt.book=book;
    const {title, chapters, skipped}=book;
-   $('epubTitle').textContent=title;
+   $('fileImportTitle').textContent=title;
    const preview=Array.from(chapters[0].text.slice(0,1000));
-   $('epubPreview').textContent=preview.slice(0,500).join('')+(preview.length>500?'…':'');
+   $('fileImportPreview').textContent=preview.slice(0,500).join('')+(preview.length>500?'…':'');
    const count=chapters.length===1?'1 chapter':chapters.length+' chapters';
-   const skippedMessage=skipped===1?' 1 section has no readable text.':skipped?' '+skipped+' sections have no readable text.':'';
-   $('epubStatus').textContent=count+' ready to import.'+skippedMessage;
-   $('epubDetails').hidden=false;
-   $('saveEpub').hidden=false;
+   const unit=format==='PDF'?'page':'section';
+   const skippedMessage=skipped===1?' 1 '+unit+' has no readable text.':skipped?' '+skipped+' '+unit+'s have no readable text.':'';
+   $('fileImportStatus').textContent=count+' ready to import.'+skippedMessage;
+   $('fileImportDetails').hidden=false;
+   $('saveImport').hidden=false;
  }catch(error){
-   if(epubAttempt===attempt)$('epubStatus').textContent=error.message;
+   if(importAttempt===attempt)$('fileImportStatus').textContent=error.message;
  }
 };
-$('cancelEpub').onclick=()=>$('epubImport').close();
-$('epubImport').addEventListener('cancel',event=>{
- if(epubAttempt?.saving)event.preventDefault();
+$('cancelImport').onclick=()=>$('fileImport').close();
+$('fileImport').addEventListener('cancel',event=>{
+ if(importAttempt?.saving)event.preventDefault();
 });
-$('epubImport').addEventListener('close',()=>{
- epubAttempt=null;
+$('fileImport').addEventListener('close',()=>{
+ if($('fileImport').open)return;
+ importAttempt?.controller.abort();
+ importAttempt=null;
 });
-$('saveEpub').onclick=async()=>{
- const attempt=epubAttempt;
+$('saveImport').onclick=async()=>{
+ const attempt=importAttempt;
  if(!attempt?.book||attempt.saving)return;
  attempt.saving=true;
- $('saveEpub').disabled=true;
- $('cancelEpub').disabled=true;
+ $('saveImport').disabled=true;
+ $('cancelImport').disabled=true;
  const {title,chapters}=attempt.book;
  const batch=crypto.randomUUID();
  const updated=Date.now();
  const width=Math.max(2,String(chapters.length).length);
  const imported=chapters.map((chapter,index)=>{
    const number=String(index+1).padStart(width,'0');
-   const chapterTitle=title+' · '+number+(chapter.title?' · '+chapter.title:'');
+   const suffix=chapter.page?'Page '+chapter.page:number+(chapter.title?' · '+chapter.title:'');
+   const chapterTitle=title+' · '+suffix;
    // IndexedDB orders equal-timestamp chapters by their IDs before the library's stable sort.
    return {id:batch+'-'+number,title:chapterTitle,text:chapter.text,updated};
  });
@@ -506,15 +517,15 @@ $('saveEpub').onclick=async()=>{
      for(const doc of imported)chapters.add(doc);
    });
  }catch(error){
-   $('epubStatus').textContent='Could not save chapters. '+error.message;
+   $('fileImportStatus').textContent='Could not save chapters. '+error.message;
    return;
  }finally{
    attempt.saving=false;
-   $('saveEpub').disabled=false;
-   $('cancelEpub').disabled=false;
+   $('saveImport').disabled=false;
+   $('cancelImport').disabled=false;
  }
  docs.unshift(...imported);
- $('epubImport').close();
+ $('fileImport').close();
  openDoc(imported[0],true);
 };
 $('tabCache').onclick=showLibrary;

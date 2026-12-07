@@ -30,7 +30,7 @@ jobs:
           npm run test:dictionary -- _site/jmdict
       - name: Stage reader
         run: |
-          cp index.html manifest.webmanifest THIRD_PARTY.md *.js _site/
+          cp index.html manifest.webmanifest THIRD_PARTY.md *.js *.mjs _site/
           cp -R vendor _site/
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3

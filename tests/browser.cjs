@@ -1,6 +1,6 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),path=require('node:path');
-const checkOfflineEpub=require('./epub.cjs');
+const {checkOfflineEpub,checkOfflinePdf}=require('./file-import.cjs');
 const cases=[
  ['初めて','初めて','はじめて','first time'],['始めて','始める','はじめて','begin'],['作った','作る','つくった','make'],
  ['お湯を作った','作る','つくった','make'],['食べられなかった','食べる','たべられなかった','eat'],['読んでいる','読む','よんでいる','read'],
@@ -54,7 +54,7 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
    if(!file.startsWith(process.cwd()+path.sep)){res.writeHead(403);return res.end()}
    fs.readFile(file,(e,body)=>{
     if(e){res.writeHead(404);res.end('Not found');return}
-    res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.html')?'text/html':'application/octet-stream');
+    res.setHeader('Content-Type',/\.m?js$/.test(file)?'application/javascript':file.endsWith('.html')?'text/html':'application/octet-stream');
     if(nextPageVersion&&pathname==='/app.js'){
      body=body.toString().replace(/const RELEASE = 'reader-v\d+';/,"const RELEASE = 'reader-v"+nextPageVersion+"';");
     }else if(nextPageVersion&&pathname==='/index.html'){
@@ -234,6 +234,8 @@ async function popup(page,parts,lemma){const index=parts.findIndex(p=>p.lemma===
   await offline.screenshot({path:`evidence/${name}-offline.png`,fullPage:true});pass(name+': new offline page loads shell, Kuromoji, dictionary, chapter, popup and familiarity');
   await checkOfflineEpub(offline);
   pass(name+': offline EPUB preview, local import, first chapter, and book order after reload');
+  await checkOfflinePdf(offline);
+  pass(name+': offline PDF preview and selectable Japanese text import, with page numbers preserved after reload');
   assert.deepEqual(errors,[]);pass(name+': no uncaught JavaScript errors');await context.close();
  }
  const fallbackContext=await browser.newContext();const fallback=await fallbackContext.newPage();

@@ -50,7 +50,7 @@ dialog::backdrop { background: #15252c66 }
 .libraryActions { margin-top: 16px }
 .preference { display: block; margin: 10px 0 }
 #preferences details { margin-top: 12px }
-#epubPreview { max-height: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
+#fileImportPreview { max-height: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
 [hidden] { display: none !important }
 </style>
 </head>
@@ -96,17 +96,17 @@ dialog::backdrop { background: #15252c66 }
   </form>
   <button id="choosePaste" autofocus>Paste text</button>
   <button id="chooseImport">Import file</button>
-  <input type="file" id="epubFile" accept=".epub,application/epub+zip" hidden>
+  <input type="file" id="readingFile" accept=".epub,application/epub+zip,.pdf,application/pdf" hidden>
 </dialog>
-<dialog id="epubImport" aria-labelledby="epubImportHeading">
-  <h2 id="epubImportHeading">Import EPUB</h2>
-  <p id="epubStatus" role="status"></p>
-  <div id="epubDetails" hidden>
-    <h3 id="epubTitle"></h3>
-    <p id="epubPreview" lang="ja"></p>
+<dialog id="fileImport" aria-labelledby="fileImportHeading">
+  <h2 id="fileImportHeading">Import file</h2>
+  <p id="fileImportStatus" role="status"></p>
+  <div id="fileImportDetails" hidden>
+    <h3 id="fileImportTitle"></h3>
+    <p id="fileImportPreview" lang="ja"></p>
   </div>
-  <button id="cancelEpub" autofocus>Cancel</button>
-  <button id="saveEpub" hidden>Import chapters</button>
+  <button id="cancelImport" autofocus>Cancel</button>
+  <button id="saveImport" hidden>Import chapters</button>
 </dialog>
 <dialog id="libraryView" aria-labelledby="libraryHeading">
   <div class="dialogHeading">
@@ -150,7 +150,7 @@ dialog::backdrop { background: #15252c66 }
       <div id="dataStatus"></div>
       <div id="offlineStatus">Preparing offline resources…</div>
     </div>
-    <small>Build reader-v30 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
+    <small>Build reader-v31 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
   </details>
 </dialog>
 <script src="./dictionary.js?v=25"></script>
@@ -163,6 +163,6 @@ dialog::backdrop { background: #15252c66 }
 <script src="./morphology.js?v=29"></script>
 <script src="./vendor/zip-2.25.1.min.js"></script>
 <script src="./epub-import.js?v=30"></script>
-<script src="./app.js?v=30"></script>
+<script src="./app.js?v=31"></script>
 </body>
 </html>
