@@ -6,49 +6,130 @@
 <meta name="theme-color" content="#283e46">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Japanese Reader</title>
+<script>
+try {
+  const appearance = JSON.parse(localStorage.getItem('jp-reader-prefs'))?.appearance;
+  if (['light', 'dark', 'paper'].includes(appearance)) document.documentElement.dataset.appearance = appearance;
+} catch {}
+</script>
 <style>
-body { font: 17px/1.6 system-ui; background: #f7f7f3; color: #25333a; margin: 0 }
-header { position: sticky; top: 0; z-index: 10; background: #283e46; color: white }
+:root {
+  color-scheme: light;
+  --background: #f7f7f3;
+  --surface: #fff;
+  --text: #25333a;
+  --muted: #526068;
+  --border: #ddd;
+  --control-border: #888f8c;
+  --control: #f5f6f4;
+  --header: #283e46;
+  --header-text: #fff;
+  --selected: #d6e8e2;
+  --helper: #e4f2eb;
+  --accent: #22684f;
+  --scrim: #15252c66;
+}
+:root[data-appearance="dark"] {
+  color-scheme: dark;
+  --background: #14191c;
+  --surface: #1d2529;
+  --text: #e6edef;
+  --muted: #b0c0c6;
+  --border: #3e4d54;
+  --control-border: #71838b;
+  --control: #29343a;
+  --header: #212c32;
+  --selected: #324b45;
+  --helper: #243931;
+  --accent: #9ad9bd;
+  --scrim: #0009;
+}
+:root[data-appearance="paper"] {
+  --background: #eee5d4;
+  --surface: #fff6e6;
+  --text: #423325;
+  --muted: #6c5a46;
+  --border: #d9c8aa;
+  --control-border: #9b8468;
+  --control: #f6ead5;
+  --header: #594332;
+  --header-text: #fff6e6;
+  --selected: #e9d5b4;
+  --helper: #f5e6cb;
+  --accent: #795026;
+  --scrim: #3c281b66;
+}
+body { font: 17px/1.6 system-ui; background: var(--background); color: var(--text); margin: 0 }
+header { position: sticky; top: 0; z-index: 10; background: var(--header); color: var(--header-text) }
 .toolbar { display: flex; align-items: center; gap: 8px; max-width: 800px; margin: auto; padding: 8px 16px }
-.toolbar h1 { flex: 1; margin: 0; font-size: clamp(1rem, 5vw, 1.4rem) }
+.toolbar h1 { flex: 1; margin: 0; font-size: clamp(1rem, 5vw, 1.4rem); white-space: nowrap }
 main { max-width: 800px; margin: auto; padding: 16px }
-.card { background: white; border: 1px solid #ddd; border-radius: 14px; padding: 18px; margin: 12px 0 }
-button, input, textarea, select { box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid #bbb; border-radius: 8px; margin: 4px }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin: 12px 0 }
+[data-appearance="paper"] #readerView { box-shadow: 0 3px 12px #5943321a }
+button, input, textarea, select { box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid var(--control-border); border-radius: 8px; margin: 4px; color: var(--text); background: var(--surface); accent-color: var(--accent) }
+button, select { background: var(--control) }
 button, select { min-height: 44px }
 button { cursor: pointer }
-button:disabled { cursor: default }
-:focus-visible { outline: 2px solid #267d62; outline-offset: 2px }
+button:disabled { cursor: default; opacity: .65 }
+::placeholder { color: var(--muted); opacity: 1 }
+a { color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .icon { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; font-size: 24px; line-height: 1 }
 .toolbar .icon { background: transparent; color: inherit; border-color: #ffffff66 }
-.toolbar .icon:focus-visible { outline-color: white }
-.toolbar #tabPaste { background: #d6e8e2; color: #25333a }
+.toolbar .icon:focus-visible { outline-color: var(--header-text) }
+.toolbar #tabPaste { background: var(--selected); color: var(--text) }
 #retryTokenizer { position: fixed; right: 12px; bottom: 12px; z-index: 11 }
 textarea { display: block; width: calc(100% - 8px); min-height: 220px; resize: vertical }
 input { max-width: 100% }
 .reading { font-family: serif; font-size: 22px; line-height: 2.5; white-space: pre-wrap; overflow-wrap: anywhere }
 .token { cursor: pointer; scroll-margin-top: 64px }
-.token:active { background: #dceee7 }
+.token:active { background: var(--selected) }
 rt { font-size: 11px }
 #popupBackdrop { display: none; position: fixed; inset: 0; background: #0004; z-index: 99 }
-#panel { position: fixed; left: 12px; right: 12px; bottom: 12px; max-width: 760px; margin: auto; max-height: 75dvh; overflow: auto; box-sizing: border-box; background: #e4f2eb; padding: 14px; border-radius: 12px; display: none; z-index: 100; box-shadow: 0 10px 35px #0004 }
+#panel { position: fixed; left: 12px; right: 12px; bottom: 12px; max-width: 760px; margin: auto; max-height: 75dvh; overflow: auto; box-sizing: border-box; background: var(--helper); padding: 14px; border-radius: 12px; display: none; z-index: 100; box-shadow: 0 10px 35px #0004 }
 #panel p { margin: 8px 0 }
 .popupHeading, .dialogHeading, .readerHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px }
 .popupHeading #dismiss { margin: 0; flex-shrink: 0; font-size: 26px; line-height: 1; width: 44px; height: 44px }
 .popupHeading > div { min-width: 0 }
 .readerHeading h2, .dialogHeading h2 { margin: 0; overflow-wrap: anywhere }
-.grammar { border-top: 1px solid #b6cfc1; margin-top: 12px }
+.grammar { border-top: 1px solid var(--border); margin-top: 12px }
 #wordReading { font-size: 1.2em }
-.muted, small { color: #526068; font-size: 13px }
-dialog { box-sizing: border-box; border: 1px solid #c9d2ce; border-radius: 14px; padding: 18px; color: inherit; background: white; width: min(440px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain }
-dialog::backdrop { background: #15252c66 }
+.muted, small { color: var(--muted); font-size: 13px }
+dialog { box-sizing: border-box; border: 1px solid var(--border); border-radius: 14px; padding: 18px; color: inherit; background: var(--surface); width: min(440px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain }
+dialog::backdrop { background: var(--scrim) }
 #libraryView { inset: 0 auto 0 0; width: min(360px, calc(100% - 44px)); max-width: none; height: 100dvh; max-height: none; margin: 0; border-radius: 0 14px 14px 0 }
-.entry { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #ddd }
+.entry { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border) }
 .entry button { margin: 0 }
-.entry [data-open] { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; border-color: transparent; background: white }
-.entry [aria-current] { background: #d6e8e2 }
+.entry [data-open] { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; border-color: transparent; background: var(--surface) }
+.entry [aria-current] { background: var(--selected) }
 .entry .muted { display: block }
 .libraryActions { margin-top: 16px }
 .preference { display: block; margin: 10px 0 }
+.appearance { border: 0; min-width: 0; padding: 0; margin: 0 }
+.appearanceOptions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px }
+.appearanceOptions label { position: relative; cursor: pointer }
+.appearanceOptions input { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; opacity: 0 }
+.appearanceChoice { box-sizing: border-box; display: grid; place-items: center; min-width: 48px; min-height: 44px; padding: 0 8px; border: 1px solid #ffffff66; border-radius: 8px; font-size: .875rem }
+.appearanceChoice svg { display: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.appearanceOptions input:checked + .appearanceChoice { background: var(--selected); color: var(--text); border-color: transparent; font-weight: 600 }
+.appearanceOptions input:focus-visible + .appearanceChoice { outline: 2px solid var(--header-text); outline-offset: 2px }
+@media (max-width: 560px) {
+  .toolbar { gap: 4px; padding-inline: 8px }
+  .toolbar .icon { flex: 0 0 44px }
+  .toolbar h1 { font-size: 1rem }
+  .appearance { flex-shrink: 0; margin-left: auto }
+  .appearanceOptions { gap: 2px }
+  .appearanceChoice { width: 44px; min-width: 44px; padding: 0 }
+  .appearanceChoice svg { display: block }
+  .appearanceChoice span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+}
+@media (max-width: 420px) {
+  .toolbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+}
+@media (max-width: 300px) {
+  .toolbar { gap: 2px; padding-inline: 4px }
+  .appearanceOptions { gap: 0 }
+}
 #preferences details { margin-top: 12px }
 #fileImportPreview { max-height: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
 [hidden] { display: none !important }
@@ -61,6 +142,31 @@ dialog::backdrop { background: #15252c66 }
     <h1 lang="ja">日本語リーダー</h1>
     <button id="tabPaste" disabled class="icon" aria-label="Add reading" aria-haspopup="dialog" aria-controls="addReading" title="Add reading">+</button>
     <button id="openSettings" class="icon" aria-label="Settings" aria-haspopup="dialog" aria-controls="preferences" title="Settings">⋮</button>
+    <fieldset class="appearance" id="appearance" aria-label="Appearance">
+      <div class="appearanceOptions">
+        <label title="Light">
+          <input type="radio" name="appearance" value="light" checked>
+          <span class="appearanceChoice">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+            <span>Light</span>
+          </span>
+        </label>
+        <label title="Dark">
+          <input type="radio" name="appearance" value="dark">
+          <span class="appearanceChoice">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.7 15.1A9 9 0 0 1 8.9 3.3a9 9 0 1 0 11.8 11.8Z"/></svg>
+            <span>Dark</span>
+          </span>
+        </label>
+        <label title="Paper">
+          <input type="radio" name="appearance" value="paper">
+          <span class="appearanceChoice">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6a6 6 0 0 0-4-2H3v14h5a6 6 0 0 1 4 2 6 6 0 0 1 4-2h5V4h-5a6 6 0 0 0-4 2Zm0 0v14"/></svg>
+            <span>Paper</span>
+          </span>
+        </label>
+      </div>
+    </fieldset>
   </nav>
 </header>
 <main>
@@ -164,7 +270,7 @@ dialog::backdrop { background: #15252c66 }
       <div id="dataStatus"></div>
       <div id="offlineStatus">Preparing offline resources…</div>
     </div>
-    <small>Build reader-v32 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
+    <small>Build reader-v35 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
   </details>
 </dialog>
 <script src="./dictionary.js?v=25"></script>
@@ -177,6 +283,6 @@ dialog::backdrop { background: #15252c66 }
 <script src="./morphology.js?v=29"></script>
 <script src="./vendor/zip-2.25.1.min.js"></script>
 <script src="./epub-import.js?v=30"></script>
-<script src="./app.js?v=32"></script>
+<script src="./app.js?v=35"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v32';
+const RELEASE = 'reader-v35';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
@@ -21,7 +21,9 @@ const HIDE_AFTER=5;
 let observedOccurrences=new Set(), exposureObserver;
 let tokenizerFailed=false, offlineFailed=false;
 function updateRetry(){ $('retryTokenizer').hidden=!(tokenizerFailed||offlineFailed) }
-let prefs={level:'N5',katakana:true,furigana:'adaptive',...readJSON('jp-reader-prefs',{})};
+const appearances=['light','dark','paper'];
+let prefs={level:'N5',katakana:true,furigana:'adaptive',appearance:'light',...readJSON('jp-reader-prefs',{})};
+if(!appearances.includes(prefs.appearance))prefs.appearance='light';
 let vocab=readJSON('jp-vocab-v2',{});
 if(!vocab || typeof vocab!=='object'||Array.isArray(vocab))vocab={};
 let tokenizerStatus='Loading Japanese tokenizer…';
@@ -636,7 +638,7 @@ function validateBackup(data){
  if(!data.docs.every(d=>d&&typeof d.id==='string'&&typeof d.text==='string'&&typeof d.title==='string'))throw Error('Invalid chapter in backup');
  if(data.vocab!==undefined&&(!data.vocab||typeof data.vocab!=='object'||Array.isArray(data.vocab)))throw Error('Invalid vocabulary in backup');
  if(Object.entries(data.vocab||{}).some(([k,v])=>['__proto__','constructor','prototype'].includes(k)||!v||typeof v!=='object'||Array.isArray(v)))throw Error('Invalid vocabulary entry');
- if(data.prefs&&(!Object.hasOwn(RANK,data.prefs.level)||typeof data.prefs.katakana!=='boolean'||!['adaptive','all','none'].includes(data.prefs.furigana)))throw Error('Invalid reading preferences');
+ if(data.prefs&&(!Object.hasOwn(RANK,data.prefs.level)||typeof data.prefs.katakana!=='boolean'||!['adaptive','all','none'].includes(data.prefs.furigana)||('appearance' in Object(data.prefs)&&!appearances.includes(data.prefs.appearance))))throw Error('Invalid reading preferences');
  return data;
 }
 $('exportBackup').onclick=async()=>{
@@ -683,7 +685,19 @@ $('backupFile').onchange=async e=>{
  alert('Backup imported.');
  }catch(e){alert('Import failed: '+e.message)}finally{pendingWrites--;e.target.value=''}
 };
-function syncPreferences(){$('jlptLevel').value=prefs.level;$('katakanaHelper').checked=prefs.katakana;$('showFuri').value=prefs.furigana}
+const appearanceOptions=$('appearance').querySelectorAll('input');
+function applyAppearance(){
+ const root=document.documentElement;
+ root.dataset.appearance=prefs.appearance;
+ document.querySelector('meta[name="theme-color"]').content=getComputedStyle(root).getPropertyValue('--header').trim();
+}
+function syncPreferences(){
+ $('jlptLevel').value=prefs.level;
+ $('katakanaHelper').checked=prefs.katakana;
+ $('showFuri').value=prefs.furigana;
+ for(const option of appearanceOptions)option.checked=option.value===prefs.appearance;
+ applyAppearance();
+}
 syncPreferences();
 function changePreference(key,value){
  prefs[key]=value;
@@ -693,6 +707,11 @@ function changePreference(key,value){
 $('jlptLevel').onchange=e=>changePreference('level',e.target.value);
 $('katakanaHelper').onchange=e=>changePreference('katakana',e.target.checked);
 $('showFuri').onchange=e=>changePreference('furigana',e.target.value);
+for(const option of appearanceOptions)option.onchange=()=>{
+ prefs.appearance=option.value;
+ applyAppearance();
+ if(!needsSetup)savePrefs();
+};
 $('openSettings').onclick=()=>openDialog('preferences');
 $('closeSettings').onclick=()=>{
  savePrefs();needsSetup=false;
