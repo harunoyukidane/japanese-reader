@@ -108,12 +108,15 @@ dialog::backdrop { background: var(--scrim) }
 .libraryActions { margin-top: 16px }
 .preference { display: block; margin: 10px 0 }
 .appearance { position: relative; flex: 0 0 auto; margin-inline-start: auto }
-.appearance summary { box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 9px; min-width: 88px; min-height: 44px; padding-inline: 10px; border-radius: 8px; background: var(--selected); color: var(--text); font-size: .875rem; font-weight: 600; cursor: pointer; list-style: none }
+.appearance summary { box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 54px; min-height: 44px; padding-inline: 8px; border-radius: 8px; background: var(--selected); color: var(--text); cursor: pointer; list-style: none }
 .appearance summary::-webkit-details-marker { display: none }
 .appearance summary:focus-visible { outline-color: var(--header-text) }
 .appearance summary::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg) }
 .appearance[open] summary::after { transform: translateY(2px) rotate(225deg) }
 .appearance summary svg { display: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+[data-appearance="light"] .appearance [data-mode="light"],
+[data-appearance="dark"] .appearance [data-mode="dark"],
+[data-appearance="paper"] .appearance [data-mode="paper"] { display: block }
 .appearanceOptions { position: absolute; inset-block-start: calc(100% + 6px); inset-inline-end: 0; display: grid; min-width: 136px; gap: 2px; padding: 4px; border: 1px solid var(--control-border); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: 0 5px 16px #0004 }
 .appearanceOptions button { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; background: transparent; border-color: transparent; text-align: start; font-size: .9rem }
 .appearanceOptions button:hover, .appearanceOptions button[aria-pressed="true"] { background: var(--selected) }
@@ -122,13 +125,6 @@ dialog::backdrop { background: var(--scrim) }
   .toolbar { gap: 4px; padding-inline: 8px }
   .toolbar .icon { flex: 0 0 44px }
   .toolbar h1 { font-size: 1rem }
-}
-@media (max-width: 400px) {
-  .appearance summary { min-width: 54px; padding-inline: 8px; gap: 5px }
-  #appearanceLabel { display: none }
-  [data-appearance="light"] .appearance [data-mode="light"],
-  [data-appearance="dark"] .appearance [data-mode="dark"],
-  [data-appearance="paper"] .appearance [data-mode="paper"] { display: block }
 }
 @media (max-width: 336px) {
   .toolbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
@@ -145,8 +141,7 @@ dialog::backdrop { background: var(--scrim) }
     <h1 lang="ja">日本語リーダー</h1>
     <button id="tabPaste" disabled class="icon" aria-label="Add reading" aria-haspopup="dialog" aria-controls="addReading" title="Add reading">+</button>
     <details class="appearance" id="appearance">
-      <summary id="appearanceToggle" aria-label="Appearance: Light">
-        <span id="appearanceLabel">Light</span>
+      <summary id="appearanceToggle" aria-label="Appearance: Light" title="Appearance: Light">
         <svg data-mode="light" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
         <svg data-mode="dark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.7 15.1A9 9 0 0 1 8.9 3.3a9 9 0 1 0 11.8 11.8Z"/></svg>
         <svg data-mode="paper" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6a6 6 0 0 0-4-2H3v14h5a6 6 0 0 1 4 2 6 6 0 0 1 4-2h5V4h-5a6 6 0 0 0-4 2Zm0 0v14"/></svg>
@@ -264,7 +259,7 @@ dialog::backdrop { background: var(--scrim) }
       <div id="dataStatus"></div>
       <div id="offlineStatus">Preparing offline resources…</div>
     </div>
-    <small>Build reader-v38 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
+    <small>Build reader-v39 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
   </details>
 </dialog>
 <script src="./dictionary.js?v=25"></script>
@@ -277,6 +272,6 @@ dialog::backdrop { background: var(--scrim) }
 <script src="./morphology.js?v=29"></script>
 <script src="./vendor/zip-2.25.1.min.js"></script>
 <script src="./epub-import.js?v=30"></script>
-<script src="./app.js?v=38"></script>
+<script src="./app.js?v=39"></script>
 </body>
 </html>

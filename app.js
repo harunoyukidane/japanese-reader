@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v38';
+const RELEASE = 'reader-v39';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
@@ -692,9 +692,10 @@ function applyAppearance(){
  const root=document.documentElement;
  root.dataset.appearance=prefs.appearance;
  document.querySelector('meta[name="theme-color"]').content=getComputedStyle(root).getPropertyValue('--header').trim();
- const label=themeButtons.find(button=>button.dataset.theme===prefs.appearance).textContent;
- $('appearanceLabel').textContent=label;
- appearanceToggle.setAttribute('aria-label','Appearance: '+label);
+ const theme=themeButtons.find(button=>button.dataset.theme===prefs.appearance).textContent;
+ const label='Appearance: '+theme;
+ appearanceToggle.setAttribute('aria-label',label);
+ appearanceToggle.title=label;
  for(const button of themeButtons)button.setAttribute('aria-pressed',button.dataset.theme===prefs.appearance);
 }
 function syncPreferences(){
