@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v35';
+const RELEASE = 'reader-v37';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
@@ -685,7 +685,6 @@ $('backupFile').onchange=async e=>{
  alert('Backup imported.');
  }catch(e){alert('Import failed: '+e.message)}finally{pendingWrites--;e.target.value=''}
 };
-const appearanceOptions=$('appearance').querySelectorAll('input');
 function applyAppearance(){
  const root=document.documentElement;
  root.dataset.appearance=prefs.appearance;
@@ -695,7 +694,7 @@ function syncPreferences(){
  $('jlptLevel').value=prefs.level;
  $('katakanaHelper').checked=prefs.katakana;
  $('showFuri').value=prefs.furigana;
- for(const option of appearanceOptions)option.checked=option.value===prefs.appearance;
+ $('appearance').value=prefs.appearance;
  applyAppearance();
 }
 syncPreferences();
@@ -707,8 +706,8 @@ function changePreference(key,value){
 $('jlptLevel').onchange=e=>changePreference('level',e.target.value);
 $('katakanaHelper').onchange=e=>changePreference('katakana',e.target.checked);
 $('showFuri').onchange=e=>changePreference('furigana',e.target.value);
-for(const option of appearanceOptions)option.onchange=()=>{
- prefs.appearance=option.value;
+$('appearance').onchange=e=>{
+ prefs.appearance=e.target.value;
  applyAppearance();
  if(!needsSetup)savePrefs();
 };

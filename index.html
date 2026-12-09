@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-appearance="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -64,6 +64,8 @@ header { position: sticky; top: 0; z-index: 10; background: var(--header); color
 .toolbar { display: flex; align-items: center; gap: 8px; max-width: 800px; margin: auto; padding: 8px 16px }
 .toolbar h1 { flex: 1; margin: 0; font-size: clamp(1rem, 5vw, 1.4rem); white-space: nowrap }
 main { max-width: 800px; margin: auto; padding: 16px }
+footer { max-width: 800px; margin: auto; padding: 0 16px 16px; text-align: center; font-size: .875rem }
+footer a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 8px }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin: 12px 0 }
 [data-appearance="paper"] #readerView { box-shadow: 0 3px 12px #5943321a }
 button, input, textarea, select { box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid var(--control-border); border-radius: 8px; margin: 4px; color: var(--text); background: var(--surface); accent-color: var(--accent) }
@@ -105,30 +107,27 @@ dialog::backdrop { background: var(--scrim) }
 .entry .muted { display: block }
 .libraryActions { margin-top: 16px }
 .preference { display: block; margin: 10px 0 }
-.appearance { border: 0; min-width: 0; padding: 0; margin: 0 }
-.appearanceOptions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px }
-.appearanceOptions label { position: relative; cursor: pointer }
-.appearanceOptions input { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; opacity: 0 }
-.appearanceChoice { box-sizing: border-box; display: grid; place-items: center; min-width: 48px; min-height: 44px; padding: 0 8px; border: 1px solid #ffffff66; border-radius: 8px; font-size: .875rem }
-.appearanceChoice svg { display: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
-.appearanceOptions input:checked + .appearanceChoice { background: var(--selected); color: var(--text); border-color: transparent; font-weight: 600 }
-.appearanceOptions input:focus-visible + .appearanceChoice { outline: 2px solid var(--header-text); outline-offset: 2px }
+.appearance { position: relative; flex: 0 0 auto; margin-inline-start: auto }
+#appearance { display: block; min-width: 88px; margin: 0; background: var(--selected); border-color: transparent; font-size: .875rem; font-weight: 600; cursor: pointer }
+#appearance:focus-visible { outline-color: var(--header-text) }
+.appearanceDisplay { display: none }
 @media (max-width: 560px) {
   .toolbar { gap: 4px; padding-inline: 8px }
   .toolbar .icon { flex: 0 0 44px }
   .toolbar h1 { font-size: 1rem }
-  .appearance { flex-shrink: 0; margin-left: auto }
-  .appearanceOptions { gap: 2px }
-  .appearanceChoice { width: 44px; min-width: 44px; padding: 0 }
-  .appearanceChoice svg { display: block }
-  .appearanceChoice span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 }
-@media (max-width: 420px) {
+@media (max-width: 400px) {
+  #appearance { width: 54px; min-width: 0; opacity: 0 }
+  .appearanceDisplay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 5px; border-radius: 8px; background: var(--selected); color: var(--text); pointer-events: none }
+  .appearanceDisplay::after { content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg) }
+  .appearanceDisplay svg { display: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+  [data-appearance="light"] .appearanceDisplay [data-mode="light"],
+  [data-appearance="dark"] .appearanceDisplay [data-mode="dark"],
+  [data-appearance="paper"] .appearanceDisplay [data-mode="paper"] { display: block }
+  #appearance:focus-visible + .appearanceDisplay { outline: 2px solid var(--header-text); outline-offset: 2px }
+}
+@media (max-width: 336px) {
   .toolbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
-}
-@media (max-width: 300px) {
-  .toolbar { gap: 2px; padding-inline: 4px }
-  .appearanceOptions { gap: 0 }
 }
 #preferences details { margin-top: 12px }
 #fileImportPreview { max-height: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
@@ -142,31 +141,18 @@ dialog::backdrop { background: var(--scrim) }
     <h1 lang="ja">日本語リーダー</h1>
     <button id="tabPaste" disabled class="icon" aria-label="Add reading" aria-haspopup="dialog" aria-controls="addReading" title="Add reading">+</button>
     <button id="openSettings" class="icon" aria-label="Settings" aria-haspopup="dialog" aria-controls="preferences" title="Settings">⋮</button>
-    <fieldset class="appearance" id="appearance" aria-label="Appearance">
-      <div class="appearanceOptions">
-        <label title="Light">
-          <input type="radio" name="appearance" value="light" checked>
-          <span class="appearanceChoice">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
-            <span>Light</span>
-          </span>
-        </label>
-        <label title="Dark">
-          <input type="radio" name="appearance" value="dark">
-          <span class="appearanceChoice">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.7 15.1A9 9 0 0 1 8.9 3.3a9 9 0 1 0 11.8 11.8Z"/></svg>
-            <span>Dark</span>
-          </span>
-        </label>
-        <label title="Paper">
-          <input type="radio" name="appearance" value="paper">
-          <span class="appearanceChoice">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6a6 6 0 0 0-4-2H3v14h5a6 6 0 0 1 4 2 6 6 0 0 1 4-2h5V4h-5a6 6 0 0 0-4 2Zm0 0v14"/></svg>
-            <span>Paper</span>
-          </span>
-        </label>
-      </div>
-    </fieldset>
+    <div class="appearance">
+      <select id="appearance" aria-label="Appearance">
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+        <option value="paper">Paper</option>
+      </select>
+      <span class="appearanceDisplay" aria-hidden="true">
+        <svg data-mode="light" viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <svg data-mode="dark" viewBox="0 0 24 24" focusable="false"><path d="M20.7 15.1A9 9 0 0 1 8.9 3.3a9 9 0 1 0 11.8 11.8Z"/></svg>
+        <svg data-mode="paper" viewBox="0 0 24 24" focusable="false"><path d="M12 6a6 6 0 0 0-4-2H3v14h5a6 6 0 0 1 4 2 6 6 0 0 1 4-2h5V4h-5a6 6 0 0 0-4 2Zm0 0v14"/></svg>
+      </span>
+    </div>
   </nav>
 </header>
 <main>
@@ -195,6 +181,9 @@ dialog::backdrop { background: var(--scrim) }
     <aside id="panel" role="dialog" aria-modal="true" aria-label="Word helper"></aside>
   </section>
 </main>
+<footer>
+  <a href="https://ko-fi.com/oneappatatime" target="_blank" rel="noopener noreferrer">Support Japanese Reader on Ko-fi</a>
+</footer>
 <dialog id="addReading" aria-labelledby="addReadingHeading">
   <form method="dialog" class="dialogHeading">
     <h2 id="addReadingHeading">Add reading</h2>
@@ -270,7 +259,7 @@ dialog::backdrop { background: var(--scrim) }
       <div id="dataStatus"></div>
       <div id="offlineStatus">Preparing offline resources…</div>
     </div>
-    <small>Build reader-v35 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
+    <small>Build reader-v37 · <a href="./THIRD_PARTY.md">Data sources and licenses</a></small>
   </details>
 </dialog>
 <script src="./dictionary.js?v=25"></script>
@@ -283,6 +272,6 @@ dialog::backdrop { background: var(--scrim) }
 <script src="./morphology.js?v=29"></script>
 <script src="./vendor/zip-2.25.1.min.js"></script>
 <script src="./epub-import.js?v=30"></script>
-<script src="./app.js?v=35"></script>
+<script src="./app.js?v=37"></script>
 </body>
 </html>
