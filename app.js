@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DB = 'jp-reader-v2'; // Keep existing chapters and IDs intact.
-const RELEASE = 'reader-v37';
+const RELEASE = 'reader-v38';
 const CDN = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readJSON = (key,fallback) => {try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}};
@@ -685,16 +685,22 @@ $('backupFile').onchange=async e=>{
  alert('Backup imported.');
  }catch(e){alert('Import failed: '+e.message)}finally{pendingWrites--;e.target.value=''}
 };
+const appearanceDropdown=$('appearance');
+const appearanceToggle=$('appearanceToggle');
+const themeButtons=[...appearanceDropdown.querySelectorAll('[data-theme]')];
 function applyAppearance(){
  const root=document.documentElement;
  root.dataset.appearance=prefs.appearance;
  document.querySelector('meta[name="theme-color"]').content=getComputedStyle(root).getPropertyValue('--header').trim();
+ const label=themeButtons.find(button=>button.dataset.theme===prefs.appearance).textContent;
+ $('appearanceLabel').textContent=label;
+ appearanceToggle.setAttribute('aria-label','Appearance: '+label);
+ for(const button of themeButtons)button.setAttribute('aria-pressed',button.dataset.theme===prefs.appearance);
 }
 function syncPreferences(){
  $('jlptLevel').value=prefs.level;
  $('katakanaHelper').checked=prefs.katakana;
  $('showFuri').value=prefs.furigana;
- $('appearance').value=prefs.appearance;
  applyAppearance();
 }
 syncPreferences();
@@ -706,11 +712,28 @@ function changePreference(key,value){
 $('jlptLevel').onchange=e=>changePreference('level',e.target.value);
 $('katakanaHelper').onchange=e=>changePreference('katakana',e.target.checked);
 $('showFuri').onchange=e=>changePreference('furigana',e.target.value);
-$('appearance').onchange=e=>{
- prefs.appearance=e.target.value;
+function closeAppearance(){
+ appearanceDropdown.open=false;
+ appearanceToggle.focus();
+}
+for(const button of themeButtons)button.onclick=()=>{
+ prefs.appearance=button.dataset.theme;
  applyAppearance();
  if(!needsSetup)savePrefs();
+ closeAppearance();
 };
+function dismissAppearanceOutside(e){
+ if(appearanceDropdown.open&&!appearanceDropdown.contains(e.target))appearanceDropdown.open=false;
+}
+document.addEventListener('pointerdown',dismissAppearanceOutside);
+document.addEventListener('focusin',dismissAppearanceOutside);
+appearanceDropdown.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&appearanceDropdown.open){
+   e.preventDefault();
+   e.stopPropagation();
+   closeAppearance();
+ }
+});
 $('openSettings').onclick=()=>openDialog('preferences');
 $('closeSettings').onclick=()=>{
  savePrefs();needsSetup=false;
