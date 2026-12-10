@@ -1,5 +1,5 @@
 'use strict';
-const VERSION=39;
+const VERSION=40;
 const CACHE='jp-reader-shell-v'+VERSION;
 const PDF_ASSETS='./vendor/pdfjs-6.5.438/';
 const SHELL=['./','./index.html','./app.js?v='+VERSION,'./morphology.js?v=29','./jmdict.js?v=29','./chapter-preparation.js?v=29','./dictionary.js?v=25','./grammar.js?v=25','./openjlpt-vocab.js?v=25','./openjlpt-grammar.js?v=25','./genre-dictionary.js?v=29','./epub-import.js?v=30','./vendor/zip-2.25.1.min.js','./pdf-import.mjs?v=32',...['pdf.min.mjs','pdf.worker.min.mjs','text-assets.zip','render-assets.zip'].map(file=>PDF_ASSETS+file),'./manifest.webmanifest','./THIRD_PARTY.md'];
